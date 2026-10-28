@@ -1,0 +1,135 @@
+"""基于 embedding 的本地向量库(RAG)
+
+- 文本用 Ollama 的 embedding 模型转成向量
+- 向量以二进制 BLOB 存入 SQLite
+- 用 scope 区分记忆:user(用户画像)/ agent(经验能力)
+- 检索时按余弦相似度返回最相关的文本
+"""
+import array
+import math
+import os
+import sqlite3
+from contextlib import contextmanager
+
+import ollama
+
+from Modules.Stream import Config
+
+
+class VectorStore:
+    """本地向量库,按 scope 区分记忆类型。"""
+
+    def __init__(self, model: str = "qwen3-embedding:0.6b", db_path: str | None = None):
+        config = Config()
+        self.model = model
+        self.db_path = db_path or os.path.join(config.data_path, config.rag_db_path)
+        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        self._init_db()
+
+    @contextmanager
+    def _open(self):
+        """打开连接,自动提交事务并关闭,避免文件被占用。"""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    def _init_db(self):
+        with self._open() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS memories ("
+                "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "  scope TEXT NOT NULL DEFAULT 'agent',"
+                "  text TEXT NOT NULL,"
+                "  vector BLOB NOT NULL,"
+                "  dim INTEGER NOT NULL"
+                ")"
+            )
+            # 旧表升级:补 scope 列
+            cols = [row[1] for row in conn.execute("PRAGMA table_info(memories)")]
+            if "scope" not in cols:
+                conn.execute(
+                    "ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'agent'"
+                )
+
+    # ---------- 向量化 ----------
+    def embed(self, text: str) -> list[float]:
+        result = ollama.embed(model=self.model, input=text)
+        return result["embeddings"][0]
+
+    # ---------- 写入 ----------
+    def add(self, text: str, scope: str = "agent") -> None:
+        """把一条文本向量化后以二进制存入数据库。"""
+        vector = self.embed(text)
+        blob = array.array("f", vector).tobytes()
+        with self._open() as conn:
+            conn.execute(
+                "INSERT INTO memories (scope, text, vector, dim) VALUES (?, ?, ?, ?)",
+                (scope, text, blob, len(vector)),
+            )
+
+    def add_unique(self, text: str, scope: str = "agent") -> bool:
+        """只在文本不存在时写入,返回是否真的写入。"""
+        if self.has_text(text, scope):
+            return False
+        self.add(text, scope)
+        return True
+
+    def replace(self, text: str, scope: str = "user") -> None:
+        """整体替换某个 scope 的内容(用于用户画像总结)。"""
+        with self._open() as conn:
+            conn.execute("DELETE FROM memories WHERE scope = ?", (scope,))
+        self.add(text, scope)
+
+    # ---------- 查询 ----------
+    def has_text(self, text: str, scope: str = "agent") -> bool:
+        with self._open() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM memories WHERE text = ? AND scope = ? LIMIT 1",
+                (text, scope),
+            ).fetchone()
+        return row is not None
+
+    def count(self, scope: str | None = None) -> int:
+        with self._open() as conn:
+            if scope:
+                return conn.execute(
+                    "SELECT COUNT(*) FROM memories WHERE scope = ?", (scope,)
+                ).fetchone()[0]
+            return conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+
+    def all_texts(self, scope: str | None = None) -> list[str]:
+        with self._open() as conn:
+            if scope:
+                rows = conn.execute(
+                    "SELECT text FROM memories WHERE scope = ? ORDER BY id", (scope,)
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT text FROM memories ORDER BY id").fetchall()
+        return [row[0] for row in rows]
+
+    def search(self, query: str, scope: str = "agent", top_k: int = 3) -> list[str]:
+        """按余弦相似度返回某个 scope 下最相关的文本。"""
+        if self.count(scope) == 0:
+            return []
+
+        q = self.embed(query)
+        qn = math.sqrt(sum(x * x for x in q)) or 1.0
+
+        with self._open() as conn:
+            rows = conn.execute(
+                "SELECT text, vector FROM memories WHERE scope = ?", (scope,)
+            ).fetchall()
+
+        scored = []
+        for text, blob in rows:
+            vec = array.array("f")
+            vec.frombytes(blob)
+            dot = sum(a * b for a, b in zip(q, vec))
+            vn = math.sqrt(sum(x * x for x in vec)) or 1.0
+            scored.append((dot / (qn * vn), text))
+
+        scored.sort(reverse=True)
+        return [text for _, text in scored[:top_k]]

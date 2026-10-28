@@ -1,0 +1,34 @@
+{
+    "elf_name": "Skadi",
+    "data_path": "data",
+    "program_path": "",
+    "tool_instructions": "tools_instruction.txt",
+    "memory_path": "memory.txt",
+    "rag_db_path": "agent_rag.db",
+    "enable_user_memory": true,
+    "rag_model": {
+        "local": true,
+        "url": "",
+        "api_key": "",
+        "name": "qwen3-embedding:0.6b"
+    },
+    "agent_model": {
+        "local": true,
+        "url": "",
+        "api_key": "",
+        "name": "qwen3:14b"
+    },
+    "stream": false,
+    "window": {
+        "x_ratio": 0.9091714665485158,
+        "y_ratio": 0.5466399197592778,
+        "size": 303
+    },
+    "window_layer": "top",
+    "reasoning_effort": "low",
+    "extra_body": {
+        "thinking": {
+            "type": "enabled"
+        }
+    }
+}

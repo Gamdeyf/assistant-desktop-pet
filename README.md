@@ -1,0 +1,160 @@
+# Assistant 桌宠 V0.1
+
+一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
+
+![桌宠预览](data/sprites/pet_idle_boc4/frame_000.png)
+
+## 功能
+
+- 透明、无边框、可拖动的桌宠窗口
+- 81 帧透明待机动画（浊心斯卡蒂 `boc#4` 皮肤，30 FPS）
+- 系统托盘：显示/隐藏、设置、退出
+- 桌宠随机走动
+- 聊天输入框（悬停显示）
+- OpenAI 兼容接口；默认使用本机 Ollama
+- 工具注册与调用（时间、计算器等）
+- 用户/Agent 长期记忆（SQLite + Ollama embedding）
+
+## 环境
+
+推荐使用 Conda：
+
+```powershell
+conda env create -f environment.yml
+conda activate assistant
+```
+
+也可以直接使用现有 Python 环境：
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+### Ollama
+
+聊天功能需要本机安装并启动 [Ollama](https://ollama.com/)：
+
+```powershell
+ollama serve
+ollama pull qwen3:14b
+ollama pull qwen3-embedding:0.6b
+```
+
+默认配置：
+
+- Agent 模型：`qwen3:14b`
+- RAG/Embedding 模型：`qwen3-embedding:0.6b`
+- 本地地址：`http://localhost:11434/v1`
+
+也可以在“设置”中切换为远程 OpenAI 兼容接口。
+
+## 运行
+
+在项目根目录执行：
+
+```powershell
+python run.py
+```
+
+首次运行会自动创建 `data/config.json`。如果 Ollama 未启动，界面仍可正常显示和拖动，但发送聊天消息会提示连接失败。
+
+自检（不打开窗口）：
+
+```powershell
+python run.py --smoke-test
+```
+
+## 打包 exe
+
+确保当前环境已安装 PyInstaller，然后执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build_exe.ps1
+```
+
+输出目录：
+
+```text
+dist\Assistant\Assistant.exe
+dist\Assistant\data\
+```
+
+**请保留整个 `dist\Assistant` 文件夹**。exe 依赖同目录下的 `data`、Qt 运行库和 PySide6 资源，不能只拷贝 exe。
+
+打包脚本会自动复制：
+
+- `data/config.json`
+- `data/tools_instruction.txt`
+- `data/sprites/pet_idle_boc4/`
+
+## 创建桌面快捷方式
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
+```
+
+快捷方式名称：`Assistant V0.1.lnk`，指向 `dist\Assistant\Assistant.exe`。
+
+## 目录结构
+
+```text
+Assistant/
+├─ run.py                     # 启动入口（源码/打包通用）
+├─ requirements.txt           # pip 依赖
+├─ environment.yml            # Conda 环境
+├─ assets/
+│  └─ assistant.ico           # exe / 快捷方式图标
+├─ scripts/
+│  ├─ build_exe.ps1           # PyInstaller 打包
+│  └─ create_shortcut.ps1     # 创建桌面快捷方式
+├─ src/python/
+│  ├─ Assistant.py            # 主程序
+│  ├─ Modules/                # 配置、错误、标准输出
+│  ├─ Services/               # Agent、上下文、RAG、桌宠状态
+│  ├─ Tools/                  # 可注册工具
+│  └─ UI/                     # 桌宠、设置、托盘、样式
+├─ data/
+│  ├─ config.json             # 用户配置
+│  ├─ tools_instruction.txt
+│  └─ sprites/
+│     └─ pet_idle_boc4/       # 当前桌宠动画
+└─ models/                    # 本地模型文件（不参与打包）
+```
+
+## 配置说明
+
+`data/config.json` 主要字段：
+
+- `elf_name`：助手名称
+- `agent_model`：对话模型配置（`local`/`url`/`api_key`/`name`）
+- `rag_model`：Embedding 模型配置
+- `enable_user_memory`：是否启用用户长期记忆
+- `stream`：是否流式输出
+- `window`：窗口位置比例和大小
+- `window_layer`：`top` / `bottom` / `normal`
+- `reasoning_effort`：思考强度
+
+设置窗口会自动保存配置。
+
+## 数据与版本
+
+- 当前版本：`V0.1`
+- 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
+- 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
+- `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
+
+## 已知限制
+
+- 聊天和记忆需要本机 Ollama 或可用的 OpenAI 兼容服务
+- 当前只内置 `boc#4` 皮肤待机动画
+- 未实现开机自启动
+- 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
+
+## 版本记录
+
+### V0.1
+
+- 首个可运行版本
+- 接入 `boc#4` 皮肤 81 帧桌宠动画
+- 支持设置、托盘、随机走动、聊天工具与本地记忆
+- 提供 Conda 环境、exe 打包和桌面快捷方式

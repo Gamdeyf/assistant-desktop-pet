@@ -1,0 +1,14 @@
+# 运行依赖
+PySide6==6.12.0
+openai==3.26.0
+ollama==0.6.3
+requests==2.34.2
+
+# 图像处理 / 桌宠素材工具
+numpy==2.4.6
+Pillow==13.0.0
+scipy==1.17.1
+scikit-image==0.26.0
+
+# 打包
+pyinstaller==6.22.3

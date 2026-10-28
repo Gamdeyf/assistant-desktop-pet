@@ -1,0 +1,165 @@
+/* ============================================================
+   桌面宠物 / 设置窗口统一样式(深色)
+   ============================================================ */
+
+/* ---------- 通用 ---------- */
+QWidget {
+    color: #e6e6e6;
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+
+/* 设置窗口:普通窗口,不透明深色背景 */
+QWidget#settingWindow {
+    background-color: #1e1e2e;
+}
+
+QWidget#settingPanel {
+    background: transparent;
+    border: none;
+}
+
+/* ---------- 滚动区域透明 ---------- */
+QScrollArea {
+    background: transparent;
+    border: none;
+}
+/* viewport 默认不透明,会挡住窗口半透明背景 */
+QScrollArea > QWidget#qt_scrollarea_viewport {
+    background: transparent;
+}
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+
+/* ---------- 输入框 ---------- */
+QLineEdit {
+    background-color: rgba(40, 40, 40, 160);
+    color: #e6e6e6;
+    border: 1px solid rgba(255, 255, 255, 40);
+    border-radius: 5px;
+    padding: 8px 14px;
+    selection-background-color: #89b4fa;
+    selection-color: #1e1e2e;
+}
+QLineEdit:focus {
+    border: 1px solid #89b4fa;
+}
+QLineEdit:disabled {
+    background-color: rgba(40, 40, 45, 160);
+    color: #777;
+}
+
+/* ---------- 按钮 ---------- */
+QPushButton {
+    background-color: rgba(137, 180, 250, 220);
+    color: #1e1e2e;
+    border: none;
+    border-radius: 5px;
+    padding: 8px 18px;
+    font-weight: bold;
+}
+QPushButton:hover {
+    background-color: #a6c8ff;
+}
+QPushButton:pressed {
+    background-color: #6a9fe8;
+}
+QPushButton:disabled {
+    background-color: #45475a;
+    color: #888;
+}
+
+/* ---------- 回复区 ---------- */
+QTextEdit {
+    background-color: rgba(35, 35, 35, 140);
+    color: #e6e6e6;
+    border: 1px solid rgba(255, 255, 255, 30);
+    border-radius: 5px;
+    padding: 8px;
+    selection-background-color: #89b4fa;
+    selection-color: #1e1e2e;
+}
+
+/* ---------- 标签透明 ---------- */
+QLabel {
+    background: transparent;
+}
+
+/* ---------- 复选框 ---------- */
+QCheckBox {
+    spacing: 8px;
+}
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #666;
+    border-radius: 4px;
+    background: rgba(40, 40, 40, 160);
+}
+QCheckBox::indicator:checked {
+    background: #89b4fa;
+    border-color: #89b4fa;
+}
+
+/* ---------- 下拉框 ---------- */
+QComboBox {
+    background-color: rgba(40, 40, 40, 160);
+    border: 1px solid #555;
+    border-radius: 5px;
+    padding: 6px 10px;
+    color: #e6e6e6;
+}
+QComboBox:hover {
+    border-color: #89b4fa;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 20px;
+}
+QComboBox QAbstractItemView {
+    background-color: #2f2f3f;
+    color: #e6e6e6;
+    selection-background-color: #1976d2;
+    border: 1px solid #555;
+}
+
+/* ---------- 滑块 ---------- */
+QSlider::groove:horizontal {
+    height: 6px;
+    background: #3c3c4c;
+    border-radius: 3px;
+}
+QSlider::sub-page:horizontal {
+    background: #89b4fa;
+    border-radius: 3px;
+}
+QSlider::handle:horizontal {
+    background: #89b4fa;
+    width: 16px;
+    margin: -5px 0;
+    border-radius: 8px;
+}
+
+/* ---------- 滚动条 ---------- */
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(255, 255, 255, 60);
+    border-radius: 4px;
+    min-height: 24px;
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(255, 255, 255, 110);
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: none;
+}
