@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.1
+# Assistant 桌宠 V0.2
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -93,7 +93,15 @@ dist\Assistant\data\
 powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 ```
 
-快捷方式名称：`Assistant V0.1.lnk`，指向 `dist\Assistant\Assistant.exe`。
+快捷方式名称：`Assistant V0.2.lnk`，指向 `dist\Assistant\Assistant.exe`。
+
+## 开机自启动
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\add_startup.ps1
+```
+
+脚本会在当前用户的启动目录创建 `Assistant V0.2.lnk`，登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
 
 ## 目录结构
 
@@ -106,7 +114,8 @@ Assistant/
 │  └─ assistant.ico           # exe / 快捷方式图标
 ├─ scripts/
 │  ├─ build_exe.ps1           # PyInstaller 打包
-│  └─ create_shortcut.ps1     # 创建桌面快捷方式
+│  ├─ create_shortcut.ps1     # 创建桌面快捷方式
+│  └─ add_startup.ps1         # 加入开机自启动
 ├─ src/python/
 │  ├─ Assistant.py            # 主程序
 │  ├─ Modules/                # 配置、错误、标准输出
@@ -138,7 +147,7 @@ Assistant/
 
 ## 数据与版本
 
-- 当前版本：`V0.1`
+- 当前版本：`V0.2`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -146,11 +155,19 @@ Assistant/
 ## 已知限制
 
 - 聊天和记忆需要本机 Ollama 或可用的 OpenAI 兼容服务
-- 当前只内置 `boc#4` 皮肤待机动画
-- 未实现开机自启动
+- 当前只内置 `boc#4` 皮肤待机/行走动画
+- 支持当前用户开机自启动（V0.2）
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.2
+
+- 图标改用 `data/ICO.png`
+- 新增左右行走动作，停止后保持最后朝向
+- 降低桌宠行走速度
+- 增加开机自启动脚本
+- 重新打包 exe 并更新快捷方式
 
 ### V0.1
 

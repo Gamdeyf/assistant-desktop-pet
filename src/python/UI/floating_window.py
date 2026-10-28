@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PySide6.QtCore import QRect, QTimer, Qt
-from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPixmap, QTextCursor
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPixmap, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -41,6 +41,9 @@ class FloatingWindow(DraggableWindow):
         self.elf = elf
         self.agent = agent
         self.config = Config()
+        icon_path = Path(self.config.data_path) / "ICO.png"
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self._hover = False
         self._mode = "medium"
         self._transparent = False
@@ -93,24 +96,22 @@ class FloatingWindow(DraggableWindow):
         self.input_box.returnPressed.connect(self.on_send)
         self.send_btn.clicked.connect(self.on_send)
 
-        # 桌宠透明序列帧:data/sprites/pet_idle_boc4(boc#4 皮肤)
+        # 桌宠透明序列帧:待机和行走各一套，左向在缓存阶段水平镜像。
         root = Path(self.config.data_path)
-        self._sprite_dir = root / "sprites" / "pet_idle_boc4"
-        if not any(self._sprite_dir.glob("frame_*.png")):
-            self._sprite_dir = root / "sprites" / "pet_idle"
-        self._sprite_paths = sorted(self._sprite_dir.glob("frame_*.png"))
-        self._sprite_fps = 27.0
+        sprite_root = root / "sprites"
+        self._sprite_sets = {
+            "idle": sprite_root / "pet_idle_boc4",
+            "walk": sprite_root / "pet_walk_boc4",
+        }
+        if not any(self._sprite_sets["idle"].glob("frame_*.png")):
+            self._sprite_sets["idle"] = sprite_root / "pet_idle"
+        self._anim_name = "idle"
+        self._facing = "right"
+        self._sprite_paths = sorted(self._sprite_sets["idle"].glob("frame_*.png"))
+        self._sprite_fps = self._read_sprite_fps(self._sprite_sets["idle"])
         self._sprite_cache = []
         self._sprite_cache_size = None
         self._sprite_index = 0
-        meta_path = self._sprite_dir / "meta.json"
-        if meta_path.exists():
-            try:
-                self._sprite_fps = float(
-                    json.loads(meta_path.read_text(encoding="utf-8"))["fps"]
-                )
-            except Exception:
-                pass
 
         load_style(self)
         self._apply_layout()
@@ -175,30 +176,73 @@ class FloatingWindow(DraggableWindow):
                 return
         self.pet_label.setPixmap(self._draw_pet(w, h))
 
+    @staticmethod
+    def _read_sprite_fps(sprite_dir: Path) -> float:
+        """读取序列帧目录的帧率，缺省使用 30 FPS。"""
+        meta_path = sprite_dir / "meta.json"
+        if meta_path.exists():
+            try:
+                return float(json.loads(meta_path.read_text(encoding="utf-8"))["fps"])
+            except Exception:
+                pass
+        return 30.0
+
     def _build_sprite_cache(self, w: int, h: int):
-        """按当前显示区尺寸缓存缩放后的序列帧。"""
-        if self._sprite_cache_size == (w, h):
+        """按当前尺寸、动作和朝向缓存缩放后的序列帧。"""
+        key = (w, h, self._anim_name, self._facing)
+        if self._sprite_cache_size == key:
             return
-        self._sprite_cache_size = (w, h)
+        self._sprite_cache_size = key
         self._sprite_cache = []
         for path in self._sprite_paths:
             pix = QPixmap(str(path))
             if pix.isNull():
                 continue
-            self._sprite_cache.append(
-                pix.scaled(
-                    w,
-                    h,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+            pix = pix.scaled(
+                w,
+                h,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
             )
+            if self._facing == "left":
+                pix = QPixmap.fromImage(pix.toImage().mirrored(True, False))
+            self._sprite_cache.append(pix)
 
     def _next_sprite(self):
         if not self._sprite_cache or not self.isVisible():
             return
         self._sprite_index = (self._sprite_index + 1) % len(self._sprite_cache)
         self.pet_label.setPixmap(self._sprite_cache[self._sprite_index])
+
+    def _set_anim(self, name: str):
+        """切换待机/走路动作，并按新动作的帧率刷新缓存。"""
+        if name == self._anim_name:
+            return
+        sprite_dir = self._sprite_sets.get(name)
+        if sprite_dir is None:
+            return
+        paths = sorted(sprite_dir.glob("frame_*.png"))
+        if not paths:
+            return
+
+        self._anim_name = name
+        self._sprite_paths = paths
+        self._sprite_fps = self._read_sprite_fps(sprite_dir)
+        self._sprite_index = 0
+        self._sprite_cache = []
+        self._sprite_cache_size = None
+        if hasattr(self, "_sprite_timer"):
+            self._sprite_timer.setInterval(max(10, round(1000 / self._sprite_fps)))
+        self._update_pet()
+
+    def _set_facing(self, direction: str):
+        """切换左右朝向；左向在缓存阶段镜像，不额外保存帧文件。"""
+        if direction not in ("left", "right") or direction == self._facing:
+            return
+        self._facing = direction
+        self._sprite_cache = []
+        self._sprite_cache_size = None
+        self._update_pet()
 
     def _draw_pet(self, w: int, h: int) -> QPixmap:
         """用 QPainter 画一个占位桌宠(后续可换成精灵图)。"""
@@ -293,8 +337,9 @@ class FloatingWindow(DraggableWindow):
     # 随机走动
     # ------------------------------------------------------------------
     def _move_step(self):
-        """Walking 时朝目标位置移动,到达后回到 Idle。"""
+        """Walking 时朝目标位置移动，并按水平方向切换左右动作。"""
         if self.elf.status != Status.Walking:
+            self._set_anim("idle")
             return
 
         tx, ty = self.elf.location
@@ -302,11 +347,19 @@ class FloatingWindow(DraggableWindow):
         dx, dy = tx - x, ty - y
         distance = (dx * dx + dy * dy) ** 0.5
 
+        # 水平方向决定朝向；纯上下移动时保持上一次朝向。
+        if dx < 0:
+            self._set_facing("left")
+        elif dx > 0:
+            self._set_facing("right")
+
         if distance < self.elf.speed:
             self.move(tx, ty)
             self.elf.status = Status.Idle
+            self._set_anim("idle")
             return
 
+        self._set_anim("walk")
         self.move(
             x + int(self.elf.speed * dx / distance),
             y + int(self.elf.speed * dy / distance),

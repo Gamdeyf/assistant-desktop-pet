@@ -1,4 +1,6 @@
 """系统托盘:显示/隐藏桌宠、退出"""
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -11,7 +13,7 @@ class TrayManager:
         self.window = window
         self.settings_window = None
 
-        self.tray = QSystemTrayIcon(self._make_icon(), window)
+        self.tray = QSystemTrayIcon(self._make_icon(window), window)
         elf = getattr(window, "elf", None)
         self.tray.setToolTip(elf.name if elf else "桌宠")
 
@@ -37,8 +39,13 @@ class TrayManager:
         self.tray.show()
 
     @staticmethod
-    def _make_icon() -> QIcon:
-        """用代码画一个托盘图标,避免依赖外部图片。"""
+    def _make_icon(window=None) -> QIcon:
+        """优先使用 data/ICO.png，缺失时回退到代码绘制的托盘图标。"""
+        if window is not None:
+            icon_path = Path(window.config.data_path) / "ICO.png"
+            if icon_path.exists():
+                return QIcon(str(icon_path))
+
         pix = QPixmap(32, 32)
         pix.fill(Qt.GlobalColor.transparent)
 

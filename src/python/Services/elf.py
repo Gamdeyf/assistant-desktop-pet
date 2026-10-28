@@ -32,7 +32,8 @@ class Elf():
         self.get_height()
         self.status = Status.Idle
         self.location = [1, 1]
-        self.speed = 5
+        # 每 20ms 移动的像素数，数值越小走路越慢。
+        self.speed = 2
         self.status_duration = 0
 
     def get_height(self) -> int:

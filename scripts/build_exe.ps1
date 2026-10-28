@@ -9,7 +9,7 @@ if (-not (Test-Path -LiteralPath $Python)) {
 }
 
 $OutDir = Join-Path $Root "dist\Assistant"
-$Icon = Join-Path $Root "assets\assistant.ico"
+$Icon = Join-Path $Root "assets\assistant_v2.ico"
 $Entry = Join-Path $Root "run.py"
 
 Write-Host "使用 Python: $Python"
@@ -48,12 +48,19 @@ $DataDir = Join-Path $OutDir "data"
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $Root "data\config.json") -Destination $DataDir -Force
 Copy-Item -LiteralPath (Join-Path $Root "data\tools_instruction.txt") -Destination $DataDir -Force
+Copy-Item -LiteralPath (Join-Path $Root "data\ICO.png") -Destination $DataDir -Force
 
 $SpriteSrc = Join-Path $Root "data\sprites\pet_idle_boc4"
 $SpriteDst = Join-Path $DataDir "sprites\pet_idle_boc4"
 New-Item -ItemType Directory -Force -Path $SpriteDst | Out-Null
 Copy-Item -Path (Join-Path $SpriteSrc "frame_*.png") -Destination $SpriteDst -Force
 Copy-Item -LiteralPath (Join-Path $SpriteSrc "meta.json") -Destination $SpriteDst -Force
+
+$WalkSrc = Join-Path $Root "data\sprites\pet_walk_boc4"
+$WalkDst = Join-Path $DataDir "sprites\pet_walk_boc4"
+New-Item -ItemType Directory -Force -Path $WalkDst | Out-Null
+Copy-Item -Path (Join-Path $WalkSrc "frame_*.png") -Destination $WalkDst -Force
+Copy-Item -LiteralPath (Join-Path $WalkSrc "meta.json") -Destination $WalkDst -Force
 
 # 打包后做一次无窗口自检，确认资源和 Qt 都能加载。
 $SmokeFile = Join-Path $env:TEMP "assistant_smoke_test.txt"
