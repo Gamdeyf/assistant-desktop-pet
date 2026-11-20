@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.2
+# Assistant 桌宠 V0.3.1
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -11,7 +11,10 @@
 - 系统托盘：显示/隐藏、设置、退出
 - 桌宠随机走动
 - 聊天输入框（悬停显示）
+- 漫画式椭圆回复气泡，指向人物，回复后可自动隐藏
+- 设置窗口无边框半透明，支持独立的大窗口布局编辑器
 - OpenAI 兼容接口；默认使用本机 Ollama
+- 本地模型可配合云端模型，需要时向云端求助
 - 工具注册与调用（时间、计算器等）
 - 用户/Agent 长期记忆（SQLite + Ollama embedding）
 
@@ -85,7 +88,9 @@ dist\Assistant\data\
 
 - `data/config.json`
 - `data/tools_instruction.txt`
+- `data/ICO.png`
 - `data/sprites/pet_idle_boc4/`
+- `data/sprites/pet_walk_boc4/`
 
 ## 创建桌面快捷方式
 
@@ -93,7 +98,7 @@ dist\Assistant\data\
 powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 ```
 
-快捷方式名称：`Assistant V0.2.lnk`，指向 `dist\Assistant\Assistant.exe`。
+快捷方式名称：`Assistant V0.3.lnk`，指向 `dist\Assistant\Assistant.exe`。
 
 ## 开机自启动
 
@@ -101,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\add_startup.ps1
 ```
 
-脚本会在当前用户的启动目录创建 `Assistant V0.2.lnk`，登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
+脚本会在当前用户的启动目录创建 `Assistant V0.3.lnk`，登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
 
 ## 目录结构
 
@@ -145,9 +150,23 @@ Assistant/
 
 设置窗口会自动保存配置。
 
+## 日志
+
+应用模块和工具模块统一使用 `Modules.Stream.Module`，日志追加写入：
+
+```text
+data/log.txt
+```
+
+格式为：
+
+```text
+[模块名] [时间] 内容
+```
+
 ## 数据与版本
 
-- 当前版本：`V0.2`
+- 当前版本：`V0.3.1`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -156,10 +175,28 @@ Assistant/
 
 - 聊天和记忆需要本机 Ollama 或可用的 OpenAI 兼容服务
 - 当前只内置 `boc#4` 皮肤待机/行走动画
-- 支持当前用户开机自启动（V0.2）
+- 支持当前用户开机自启动（V0.3.1）
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.3.1
+
+- 新增 `open_file`、`list_dir`、`find_file` 文件工具
+- 鼠标经过悬浮窗时暂停走动
+- 回复气泡只显示最近一轮对话，设置中新增历史消息查看
+- 移除发送按钮，改为回车发送
+- 重新打包 exe
+
+### V0.3
+
+- 设置窗口改为无边框半透明
+- 模型设置支持本地模型配合云端模型，并新增 `call_for_help` 工具
+- 新增独立的大窗口页面布局编辑器，支持位置、宽高与像素尺寸调整
+- 回复框改为漫画式椭圆气泡，尖角指向人物，并支持自动隐藏
+- 人物固定长宽比，布局编辑器内按比例缩放
+- 默认开启流式输出，流式结束 10 秒、非流式结束 30 秒后气泡消失
+- 重新打包 exe 并更新快捷方式与开机自启动项
 
 ### V0.2
 

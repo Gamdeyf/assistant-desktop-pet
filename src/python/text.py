@@ -3,6 +3,11 @@ import sys
 
 import ollama
 
+from Modules.Stream import Module
+
+module = Module("text")
+module.log_write("module loaded")
+
 if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 

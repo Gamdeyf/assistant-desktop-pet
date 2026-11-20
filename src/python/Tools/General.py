@@ -1,11 +1,19 @@
 """Agent工具通用模块"""
 import ollama
+
+from Modules.ManualError import ModelCallError
 from Modules.Stream import Module, Config
 
 config = Config()
 module = Module("tools")
+module.log_write("通用工具模块加载")
 
 
 def call_ollama(prompt):
-    res = ollama.generate(model=config.agent_model["name"], prompt=prompt, stream=False)
+    module.log_write("调用 Ollama 生成文本")
+    try:
+        res = ollama.generate(model=config.agent_model["name"], prompt=prompt, stream=False)
+    except Exception as e:
+        module.log_write(f"Ollama 调用失败: {e}")
+        raise
     return res["response"]

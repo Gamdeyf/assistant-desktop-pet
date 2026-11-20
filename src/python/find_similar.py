@@ -13,6 +13,11 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 from skimage.metrics import structural_similarity
 
+from Modules.Stream import Module
+
+module = Module("find_similar")
+module.log_write("module loaded")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DIR = PROJECT_ROOT / "data" / "recordings" / "20261027_203853" / "cutout_anime"
 

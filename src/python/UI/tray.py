@@ -5,6 +5,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from Modules.Stream import Module
+
+module = Module("Tray")
+
 
 class TrayManager:
     """桌宠的系统托盘控制器。"""
@@ -37,6 +41,7 @@ class TrayManager:
 
         self.tray.activated.connect(self._on_activated)
         self.tray.show()
+        module.log_write("系统托盘已创建")
 
     @staticmethod
     def _make_icon(window=None) -> QIcon:

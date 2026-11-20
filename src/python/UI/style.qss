@@ -9,14 +9,38 @@ QWidget {
     font-size: 13px;
 }
 
-/* 设置窗口:普通窗口,不透明深色背景 */
+/* 设置窗口:无边框半透明,圆角由内部面板负责 */
 QWidget#settingWindow {
-    background-color: #1e1e2e;
+    background-color: transparent;
 }
 
 QWidget#settingPanel {
+    background: rgba(30, 30, 46, 205);
+    border: 1px solid rgba(255, 255, 255, 30);
+    border-radius: 12px;
+}
+
+/* 历史消息窗口 */
+QWidget#historyWindow {
+    background-color: #1e1e2e;
+}
+
+/* 无边框窗口的自定义关闭按钮 */
+QPushButton#closeBtn {
     background: transparent;
+    color: #e6e6e6;
     border: none;
+    border-radius: 12px;
+    padding: 0;
+    font-size: 16px;
+    font-weight: normal;
+}
+QPushButton#closeBtn:hover {
+    background: rgba(255, 80, 80, 220);
+    color: #ffffff;
+}
+QPushButton#closeBtn:pressed {
+    background: rgba(220, 50, 50, 230);
 }
 
 /* ---------- 滚动区域透明 ---------- */

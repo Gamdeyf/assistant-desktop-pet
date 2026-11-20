@@ -4,7 +4,8 @@ import sys
 # 支持直接从 UI 目录运行:把包根(src/python)加入 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from Modules.Stream import Config
+from Modules.ManualError import ConfigError
+from Modules.Stream import Config, Module
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,17 +20,26 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QLabel,
     QFrame,
-    QFileDialog
+    QFileDialog,
+    QMessageBox,
 )
 
 from UI.style import load_style
 
+module = Module("Settings")
+
 
 class ModelSection(QWidget):
-    """模型设置区块:是否本地、模型名、URL、Key,自动联动显隐。"""
+    """模型设置区块:是否本地、模型名、URL、Key,自动联动显隐。
 
-    def __init__(self, model: dict, parent=None):
+    with_cloud=True 时,选择本地模型后会多出"配合云端模型"选项及云端设置。
+    """
+
+    def __init__(self, model: dict, with_cloud: bool = False, parent=None):
         super().__init__(parent)
+
+        self.with_cloud = with_cloud
+        cloud = model.get("cloud", {}) or {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -59,6 +69,29 @@ class ModelSection(QWidget):
         self.key_line.setPlaceholderText("远程模型的 API Key")
         layout.addWidget(self.key_line)
 
+        # 本地模型配合云端:云端模型的名称、地址、Key
+        self.cloud_check = QCheckBox("配合云端模型(本地模型无法完成时向云端求助)")
+        self.cloud_check.setChecked(bool(cloud.get("enabled", False)))
+        layout.addWidget(self.cloud_check)
+
+        self.cloud_name_label = QLabel("云端模型名称：")
+        layout.addWidget(self.cloud_name_label)
+        self.cloud_name_line = QLineEdit(cloud.get("name", ""))
+        self.cloud_name_line.setPlaceholderText("如 gpt-4o-mini")
+        layout.addWidget(self.cloud_name_line)
+
+        self.cloud_url_label = QLabel("云端API地址：")
+        layout.addWidget(self.cloud_url_label)
+        self.cloud_url_line = QLineEdit(cloud.get("url", ""))
+        self.cloud_url_line.setPlaceholderText("如 https://api.openai.com/v1")
+        layout.addWidget(self.cloud_url_line)
+
+        self.cloud_key_label = QLabel("云端API key：")
+        layout.addWidget(self.cloud_key_label)
+        self.cloud_key_line = QLineEdit(cloud.get("api_key", ""))
+        self.cloud_key_line.setPlaceholderText("云端模型的 API Key")
+        layout.addWidget(self.cloud_key_line)
+
         # 有值就显示(过滤旧版占位 local/ollama);本地时也保留值,避免保存时覆盖
         url = model.get("url", "")
         key = model.get("api_key", "")
@@ -68,6 +101,7 @@ class ModelSection(QWidget):
             self.key_line.setText(key)
 
         self.local.toggled.connect(self._update)
+        self.cloud_check.toggled.connect(self._update_cloud)
         self._update(self.local.isChecked())
 
     def _update(self, is_local: bool):
@@ -79,15 +113,38 @@ class ModelSection(QWidget):
             if is_local
             else "远程模型:请填写 API 地址和 Key"
         )
+        # 只有允许配合云端且选择了本地模型时才出现云端选项
+        self.cloud_check.setVisible(self.with_cloud and is_local)
+        self._update_cloud(self.cloud_check.isChecked())
+
+    def _update_cloud(self, enabled: bool):
+        visible = self.with_cloud and self.local.isChecked() and enabled
+        for w in (
+            self.cloud_name_label,
+            self.cloud_name_line,
+            self.cloud_url_label,
+            self.cloud_url_line,
+            self.cloud_key_label,
+            self.cloud_key_line,
+        ):
+            w.setVisible(visible)
 
     def value(self) -> dict:
         """导出为配置里的 model 字典;本地时也保留地址/Key,避免覆盖。"""
-        return {
+        data = {
             "local": self.local.isChecked(),
             "url": self.url_line.text().strip(),
             "api_key": self.key_line.text().strip(),
             "name": self.name_line.text().strip(),
         }
+        if self.with_cloud:
+            data["cloud"] = {
+                "enabled": self.cloud_check.isChecked(),
+                "url": self.cloud_url_line.text().strip(),
+                "api_key": self.cloud_key_line.text().strip(),
+                "name": self.cloud_name_line.text().strip(),
+            }
+        return data
 
 
 class SettingWindow(QWidget):
@@ -100,14 +157,17 @@ class SettingWindow(QWidget):
         self.set = config or Config()
         self.setObjectName("settingWindow")
         self._drag_pos = None
+        self._layout_editor = None
+        self._history_window = None
 
-        # 窗口:普通窗口 + 置顶(有标题栏和关闭按钮)
+        # 窗口:无边框 + 半透明 + 置顶(自定义关闭按钮和拖动)
         self.setWindowFlags(
-            Qt.WindowType.Window
+            Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, True)
-        # 普通窗口无需半透明,开启 QSS 背景绘制
+        # 半透明窗口:面板负责深色背景与圆角
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setWindowTitle("设置")
         self.resize(800, 600)
@@ -144,6 +204,12 @@ class SettingWindow(QWidget):
         box.setFrameShape(QFrame.Shape.NoFrame)
         box.viewport().setAutoFillBackground(False)
         top.addWidget(box, 1)
+
+        self.close_btn = QPushButton("×")
+        self.close_btn.setObjectName("closeBtn")
+        self.close_btn.setFixedSize(24, 24)
+        self.close_btn.clicked.connect(self.close)
+        top.addWidget(self.close_btn, 0, Qt.AlignmentFlag.AlignTop)
 
         inner = QWidget()
         inner.setAutoFillBackground(False)
@@ -183,6 +249,11 @@ class SettingWindow(QWidget):
             lambda value: self.size_label.setText(str(value))
         )
 
+        layout.addWidget(QLabel("大窗口页面布局："))
+        self.layout_btn = QPushButton("编辑大窗口页面布局")
+        self.layout_btn.clicked.connect(self.open_layout_editor)
+        layout.addWidget(self.layout_btn)
+
         # 程序设置
         layout.addWidget(QLabel(""))
         layout.addWidget(QLabel("程序设置"))
@@ -220,10 +291,15 @@ class SettingWindow(QWidget):
         self.effort_combo.setCurrentIndex(idx if idx >= 0 else 2)
         layout.addWidget(self.effort_combo)
 
+        layout.addWidget(QLabel("历史消息："))
+        self.history_btn = QPushButton("查看历史消息")
+        self.history_btn.clicked.connect(self.open_history)
+        layout.addWidget(self.history_btn)
+
         # Agent 模型
         layout.addWidget(QLabel(""))
         layout.addWidget(QLabel("Agent模型："))
-        self.agent_section = ModelSection(self.set.agent_model)
+        self.agent_section = ModelSection(self.set.agent_model, with_cloud=True)
         layout.addWidget(self.agent_section)
 
         # RAG 模型(与 Agent 完全相同的设置结构)
@@ -249,8 +325,39 @@ class SettingWindow(QWidget):
         self.set.window["size"] = self.size_slider.value()
         self.set.agent_model = self.agent_section.value()
         self.set.rag_model = self.rag_section.value()
-        self.set.save()
+        try:
+            self.set.save()
+        except ConfigError as e:
+            module.log_write(f"保存设置失败: {e}")
+            QMessageBox.warning(self, "保存失败", str(e))
+            return
+        module.log_write("保存设置")
         self.saved.emit()
+
+    def open_history(self):
+        """打开历史消息查看窗口。"""
+        from UI.history_view import HistoryWindow
+
+        if self._history_window is None:
+            self._history_window = HistoryWindow(self.set, self)
+        self._history_window.load()
+        self._history_window.move_center()
+        self._history_window.show()
+        self._history_window.raise_()
+
+    def open_layout_editor(self):
+        """打开独立的大窗口页面布局编辑窗口。"""
+        from UI.layout_editor import LayoutEditor
+
+        # 让编辑窗口参考尺寸跟随当前滑块,而不是上次保存的值
+        self.set.window["size"] = self.size_slider.value()
+        if self._layout_editor is None:
+            self._layout_editor = LayoutEditor(self.set, self)
+            self._layout_editor.saved.connect(self.saved.emit)
+        self._layout_editor.refresh_reference()
+        self._layout_editor.move_center()
+        self._layout_editor.show()
+        self._layout_editor.raise_()
 
     def closeEvent(self, event):
         """退出时自动保存设置。"""

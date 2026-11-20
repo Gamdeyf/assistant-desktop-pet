@@ -19,6 +19,11 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtWidgets import QApplication
 
+from Modules.Stream import Module
+
+module = Module("screenshot_tool")
+module.log_write("module loaded")
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:

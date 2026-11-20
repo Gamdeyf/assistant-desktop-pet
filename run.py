@@ -24,10 +24,14 @@ if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(ROOT / "src" / "python"))
 
 from Assistant import main as app_main
+from Modules.Stream import Module
+
+module = Module("Launcher")
 
 
 def smoke_test() -> int:
     """无界面自检：验证配置、模型对象和桌宠帧都能加载。"""
+    module.log_write("开始无界面自检")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
     from PySide6.QtWidgets import QApplication
@@ -47,6 +51,7 @@ def smoke_test() -> int:
     Path(tempfile.gettempdir(), "assistant_smoke_test.txt").write_text(
         result, encoding="utf-8"
     )
+    module.log_write(f"自检完成 {result}")
     print(result)
     return 0
 
@@ -54,4 +59,5 @@ def smoke_test() -> int:
 if __name__ == "__main__":
     if "--smoke-test" in sys.argv:
         raise SystemExit(smoke_test())
+    module.log_write("启动主程序")
     app_main()

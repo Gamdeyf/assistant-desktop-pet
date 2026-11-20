@@ -24,6 +24,11 @@ from PySide6.QtWidgets import QApplication
 
 from imageio_ffmpeg import get_ffmpeg_exe
 
+from Modules.Stream import Module
+
+module = Module("record_tool")
+module.log_write("module loaded")
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:

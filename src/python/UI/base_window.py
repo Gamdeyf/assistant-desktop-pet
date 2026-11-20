@@ -3,6 +3,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from Modules.Stream import Module
+
+module = Module("BaseWindow")
+
 
 class DraggableWindow(QWidget):
     """只提供无边框窗口的拖动能力,窗口标志、布局、样式全部由子类决定。"""
@@ -10,6 +14,7 @@ class DraggableWindow(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._drag_pos = None
+        module.log_write(f"创建窗口 {type(self).__name__}")
 
         # 无边框 + 置顶 + 工具窗口(不占任务栏)
         self.setWindowFlags(

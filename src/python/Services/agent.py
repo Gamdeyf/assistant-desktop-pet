@@ -7,8 +7,11 @@ import re
 
 import openai
 
-from Modules.Stream import Config
+from Modules.ManualError import ModelCallError
+from Modules.Stream import Config, Module
 from Services.context import ContextManager
+
+module = Module("Agent")
 
 
 class Agent():
@@ -36,6 +39,7 @@ class Agent():
         self._client = openai.OpenAI(
             api_key=self.api_key or "ollama", base_url=base_url
         )
+        module.log_write(f"初始化模型 {self.model} local={self.local}")
 
         # 内置工具:用户记忆可由配置关闭,agent 记忆始终可用
         if self.context.enable_user_memory:
@@ -84,6 +88,7 @@ class Agent():
         )
 
         self.context.reload_config()
+        module.log_write(f"刷新模型配置 {self.model} local={self.local}")
 
     # ------------------------------------------------------------------
     # 工具注册
@@ -262,7 +267,11 @@ class Agent():
         tools = self._tool_definitions()
         if tools:
             kwargs["tools"] = tools
-        return self._client.chat.completions.create(**kwargs)
+        try:
+            return self._client.chat.completions.create(**kwargs)
+        except Exception as e:
+            module.log_write(f"模型调用失败: {e}")
+            raise ModelCallError(f"模型调用失败: {e}") from e
 
     # ------------------------------------------------------------------
     # 单次调用(不处理工具循环)
@@ -376,6 +385,15 @@ class Agent():
     # ------------------------------------------------------------------
     # 流式对话
     # ------------------------------------------------------------------
+    @staticmethod
+    def _guard_stream(stream):
+        """把流式迭代中的网络/服务异常统一转成 ModelCallError。"""
+        try:
+            yield from stream
+        except Exception as e:
+            module.log_write(f"流式模型调用失败: {e}")
+            raise ModelCallError(f"流式模型调用失败: {e}") from e
+
     def chat_stream(self, user_text: str):
         """流式对话:逐块 yield 文本,支持工具调用。
 
@@ -392,7 +410,7 @@ class Agent():
             content = ""
             tool_calls = {}
 
-            for chunk in stream:
+            for chunk in self._guard_stream(stream):
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta

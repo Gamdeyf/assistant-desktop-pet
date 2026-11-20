@@ -12,6 +12,11 @@ from PIL import Image
 from scipy import ndimage
 from skimage.registration import phase_cross_correlation
 
+from Modules.Stream import Module
+
+module = Module("align_frames")
+module.log_write("module loaded")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_IN = (
     PROJECT_ROOT / "data" / "recordings" / "20261027_203853" / "cutout_anime_stable"

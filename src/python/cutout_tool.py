@@ -23,6 +23,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from Modules.Stream import Module
+
+module = Module("cutout_tool")
+module.log_write("module loaded")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_ROOT = PROJECT_ROOT / "data" / "recordings"
 

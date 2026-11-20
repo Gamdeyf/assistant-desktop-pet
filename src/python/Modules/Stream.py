@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from Modules.ManualError import ModelError, FileNotFound, KeyLack
+from Modules.ManualError import ConfigError, FileNotFound, KeyLack, ModelError
 from Modules.Stdio import stdio
 
 stdio()
@@ -66,8 +66,15 @@ class Config():
             "url": "",
             "api_key": "",
             "name": "qwen3:14b",
+            # 本地模型可配合云端模型:无法完成时向云端求助
+            "cloud": {
+                "enabled": False,
+                "url": "",
+                "api_key": "",
+                "name": "",
+            },
         }
-        self.stream = False
+        self.stream = True
         self.window = {"x_ratio": 0.1, "y_ratio": 0.1, "size": 200}
         self.window_layer = "top"
         self.reasoning_effort: ReasoningEffort = "low"
@@ -88,18 +95,24 @@ class Config():
 
     def save(self):
         """把当前配置写入文件(生成默认配置或保存修改)。"""
-        os.makedirs(self.data_path, exist_ok=True)
-        data = {k: getattr(self, k) for k in self.keys()}
-        with open(self.path(), "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=4)
+        try:
+            os.makedirs(self.data_path, exist_ok=True)
+            data = {k: getattr(self, k) for k in self.keys()}
+            with open(self.path(), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=4)
+        except OSError as e:
+            raise ConfigError(f"配置写入失败: {e}") from e
 
     def load(self) -> "Config":
         """从文件加载配置;文件不存在时先用当前默认值创建。"""
         if not os.path.exists(self.path()):
             self.save()
 
-        with open(self.path(), encoding="utf-8") as f:
-            configs = json.load(f)
+        try:
+            with open(self.path(), encoding="utf-8") as f:
+                configs = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            raise ConfigError(f"配置读取失败: {e}") from e
 
         keys = self.keys()
         missing = [k for k in keys if k not in configs]
@@ -117,9 +130,15 @@ class Module():
         self.name = name
 
     def log_write(self, content: str):
-        path = os.path.join(Config().data_path, "log.txt")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(f"[{self.name}] [{current_time()}] {content}\n")
+        """追加一条模块日志；日志目录不可写时静默跳过，不影响主流程。"""
+        try:
+            data_path = Config().data_path
+            os.makedirs(data_path, exist_ok=True)
+            path = os.path.join(data_path, "log.txt")
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"[{self.name}] [{current_time()}] {content}\n")
+        except OSError:
+            pass
 
     def dout(self, content):
         print(f"[{self.name}] [{current_time()}] {content}")
@@ -142,9 +161,12 @@ def load_config() -> Config:
     return Config().load()
 
 
+module = Module("Stream")
+module.log_write("Stream 模块加载")
+
+
 def init():
     """程序初始化"""
-    module = Module("Stream")
     try:
         load_config()
         check_file()

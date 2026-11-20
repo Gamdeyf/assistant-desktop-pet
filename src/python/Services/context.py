@@ -7,10 +7,12 @@
 import json
 import os
 
-from Modules.Stream import Config
+from Modules.Stream import Config, Module
 from Services.elf import Elf
 from Services.rag import VectorStore
 from Tools import General
+
+module = Module("Context")
 
 
 class ContextManager():
@@ -38,6 +40,7 @@ class ContextManager():
         self.system = f"你的名字是{elf.name}，你是一个智能助手，你要回答用户的问题，利用工具完成用户的任务"
         self.load_history()
         self.load_memory()
+        module.log_write(f"初始化上下文 history={len(self.history)} agent_memory={bool(self.agent_memory)}")
 
     # ------------------------------------------------------------------
     # 记忆
@@ -129,7 +132,8 @@ class ContextManager():
                 data = json.load(f)
             self.summary = data.get("summary", "")
             self.history = data.get("history", [])
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as e:
+            module.log_write(f"读取历史失败: {e}")
             self.summary = ""
             self.history = []
 
@@ -169,6 +173,7 @@ class ContextManager():
         self.summary = General.call_ollama(prompt)
         self.history = self.history[-keep_recent:]
         self.save_history()
+        module.log_write("已压缩历史摘要")
 
     def get_prompt(self):
         """返回最近一条 assistant 回复,作为上一轮输出。"""

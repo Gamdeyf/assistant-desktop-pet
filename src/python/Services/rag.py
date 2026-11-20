@@ -13,7 +13,10 @@ from contextlib import contextmanager
 
 import ollama
 
-from Modules.Stream import Config
+from Modules.ManualError import MemoryStoreError
+from Modules.Stream import Config, Module
+
+module = Module("RAG")
 
 
 class VectorStore:
@@ -25,6 +28,7 @@ class VectorStore:
         self.db_path = db_path or os.path.join(config.data_path, config.rag_db_path)
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._init_db()
+        module.log_write(f"初始化向量库 {self.db_path} model={self.model}")
 
     @contextmanager
     def _open(self):
@@ -37,38 +41,51 @@ class VectorStore:
             conn.close()
 
     def _init_db(self):
-        with self._open() as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS memories ("
-                "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                "  scope TEXT NOT NULL DEFAULT 'agent',"
-                "  text TEXT NOT NULL,"
-                "  vector BLOB NOT NULL,"
-                "  dim INTEGER NOT NULL"
-                ")"
-            )
-            # 旧表升级:补 scope 列
-            cols = [row[1] for row in conn.execute("PRAGMA table_info(memories)")]
-            if "scope" not in cols:
+        try:
+            with self._open() as conn:
                 conn.execute(
-                    "ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'agent'"
+                    "CREATE TABLE IF NOT EXISTS memories ("
+                    "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "  scope TEXT NOT NULL DEFAULT 'agent',"
+                    "  text TEXT NOT NULL,"
+                    "  vector BLOB NOT NULL,"
+                    "  dim INTEGER NOT NULL"
+                    ")"
                 )
+                # 旧表升级：补充 scope 字段。
+                cols = [row[1] for row in conn.execute("PRAGMA table_info(memories)")]
+                if "scope" not in cols:
+                    conn.execute(
+                        "ALTER TABLE memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'agent'"
+                    )
+        except sqlite3.Error as e:
+            module.log_write(f"初始化记忆库失败: {e}")
+            raise MemoryStoreError(f"初始化记忆库失败: {e}") from e
 
     # ---------- 向量化 ----------
     def embed(self, text: str) -> list[float]:
-        result = ollama.embed(model=self.model, input=text)
-        return result["embeddings"][0]
+        try:
+            result = ollama.embed(model=self.model, input=text)
+            return result["embeddings"][0]
+        except Exception as e:
+            module.log_write(f"Embedding 失败: {e}")
+            raise MemoryStoreError(f"Embedding 失败: {e}") from e
 
     # ---------- 写入 ----------
     def add(self, text: str, scope: str = "agent") -> None:
         """把一条文本向量化后以二进制存入数据库。"""
         vector = self.embed(text)
         blob = array.array("f", vector).tobytes()
-        with self._open() as conn:
-            conn.execute(
-                "INSERT INTO memories (scope, text, vector, dim) VALUES (?, ?, ?, ?)",
-                (scope, text, blob, len(vector)),
-            )
+        try:
+            with self._open() as conn:
+                conn.execute(
+                    "INSERT INTO memories (scope, text, vector, dim) VALUES (?, ?, ?, ?)",
+                    (scope, text, blob, len(vector)),
+                )
+        except sqlite3.Error as e:
+            module.log_write(f"写入记忆失败: {e}")
+            raise MemoryStoreError(f"写入记忆失败: {e}") from e
+        module.log_write(f"写入记忆 scope={scope} len={len(text)}")
 
     def add_unique(self, text: str, scope: str = "agent") -> bool:
         """只在文本不存在时写入,返回是否真的写入。"""
@@ -82,6 +99,7 @@ class VectorStore:
         with self._open() as conn:
             conn.execute("DELETE FROM memories WHERE scope = ?", (scope,))
         self.add(text, scope)
+        module.log_write(f"替换记忆 scope={scope}")
 
     # ---------- 查询 ----------
     def has_text(self, text: str, scope: str = "agent") -> bool:

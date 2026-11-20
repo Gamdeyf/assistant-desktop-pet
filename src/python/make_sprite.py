@@ -13,6 +13,11 @@ import numpy as np
 from PIL import Image
 from skimage.metrics import structural_similarity
 
+from Modules.Stream import Module
+
+module = Module("make_sprite")
+module.log_write("module loaded")
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 

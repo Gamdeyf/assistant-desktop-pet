@@ -16,6 +16,11 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from PIL import Image
 from skimage.metrics import structural_similarity
 
+from Modules.Stream import Module
+
+module = Module("make_animation")
+module.log_write("module loaded")
+
 FFMPEG = get_ffmpeg_exe()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_IN = (

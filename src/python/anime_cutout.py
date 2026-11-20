@@ -19,6 +19,11 @@ from rembg import new_session, remove
 from scipy import ndimage
 from scipy.ndimage import gaussian_filter
 
+from Modules.Stream import Module
+
+module = Module("anime_cutout")
+module.log_write("module loaded")
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
