@@ -14,7 +14,7 @@
         "local": true,
         "url": "",
         "api_key": "",
-        "name": "qwen3:14b",
+        "name": "qwen4-35b-a3b:q4km",
         "cloud": {
             "enabled": false,
             "url": "",

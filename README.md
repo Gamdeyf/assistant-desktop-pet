@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.3.1
+# Assistant 桌宠 V0.3.2
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -15,7 +15,7 @@
 - 设置窗口无边框半透明，支持独立的大窗口布局编辑器
 - OpenAI 兼容接口；默认使用本机 Ollama
 - 本地模型可配合云端模型，需要时向云端求助
-- 工具注册与调用（时间、计算器等）
+- 工具注册与调用（时间、文件读写、查找文件、询问用户等）
 - 用户/Agent 长期记忆（SQLite + Ollama embedding）
 
 ## 环境
@@ -166,7 +166,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.3.1`
+- 当前版本：`V0.3.2`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -179,6 +179,13 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.3.2
+
+- 新增 `read_file`、`write_file` 文本读写工具
+- 新增 `ask_user` 工具：模型可弹出输入框向用户提问并等待回答
+- Agent 默认模型改为 `qwen4-35b-a3b:q4km`
+- 重新打包 exe
 
 ### V0.3.1
 

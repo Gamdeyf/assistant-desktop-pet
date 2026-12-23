@@ -125,6 +125,76 @@ class List_dir:
         return "\n".join(lines)
 
 
+class Read_file:
+    """读取文本文件内容"""
+
+    MAX_CHARS = 20000
+
+    def run(self, path: str, max_chars: int = 20000) -> str:
+        """读取文本文件;默认最多返回 20000 个字符。"""
+        target = os.path.expanduser(path.strip().strip('"').strip("'"))
+        if not target:
+            return "路径为空"
+        if not os.path.exists(target):
+            return f"文件不存在: {target}"
+        if not os.path.isfile(target):
+            return f"不是文件: {target}"
+
+        limit = max(1, int(max_chars))
+        try:
+            with open(target, encoding="utf-8", errors="replace") as f:
+                text = f.read(limit + 1)
+        except OSError as e:
+            return f"读取失败: {e}"
+
+        if len(text) > limit:
+            return text[:limit] + f"\n...(内容过长,已截断,共超过 {limit} 字符)"
+        return text or "(空文件)"
+
+
+class Write_file:
+    """写入文本文件,可追加或覆盖"""
+
+    def run(self, path: str, content: str, append: bool = False) -> str:
+        """写入文本文件;append 为 True 时追加,否则覆盖。父目录不存在会自动创建。"""
+        target = os.path.expanduser(path.strip().strip('"').strip("'"))
+        if not target:
+            return "路径为空"
+
+        parent = os.path.dirname(target)
+        try:
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(target, "a" if append else "w", encoding="utf-8") as f:
+                f.write(content)
+        except OSError as e:
+            return f"写入失败: {e}"
+
+        action = "追加" if append else "写入"
+        return f"已{action} {len(content)} 个字符到: {os.path.abspath(target)}"
+
+
+class Ask_user:
+    """向用户弹出输入框询问问题并等待回答"""
+
+    def run(self, question: str, default: str = "") -> str:
+        """弹出输入框向用户提问,返回用户输入的内容;用户取消时返回提示。"""
+        try:
+            from PySide6.QtWidgets import QApplication, QInputDialog
+        except ImportError:
+            return "当前环境没有图形界面,无法询问用户"
+
+        app = QApplication.instance()
+        if app is None:
+            return "图形界面未初始化,无法询问用户"
+
+        text, ok = QInputDialog.getText(None, "助手询问", question, default=default)
+        if not ok:
+            return "用户取消了回答"
+        text = text.strip()
+        return text if text else "用户未输入内容"
+
+
 class Find_file:
     """在指定目录及子目录中按文件名查找文件"""
 
