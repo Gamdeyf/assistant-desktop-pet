@@ -12,12 +12,18 @@ from PIL import Image
 from scipy import ndimage
 from skimage.registration import phase_cross_correlation
 
+# 兼容从任意工作目录运行:把包根(src/python)加入模块搜索路径
+import sys as _sys, pathlib as _pathlib
+_PKG_ROOT = str(_pathlib.Path(__file__).resolve().parents[1])
+if _PKG_ROOT not in _sys.path:
+    _sys.path.insert(0, _PKG_ROOT)
+
 from Modules.Stream import Module
 
 module = Module("align_frames")
 module.log_write("module loaded")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_IN = (
     PROJECT_ROOT / "data" / "recordings" / "20261027_203853" / "cutout_anime_stable"
 )

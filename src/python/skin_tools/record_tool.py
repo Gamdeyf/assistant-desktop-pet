@@ -24,6 +24,12 @@ from PySide6.QtWidgets import QApplication
 
 from imageio_ffmpeg import get_ffmpeg_exe
 
+# 兼容从任意工作目录运行:把包根(src/python)加入模块搜索路径
+import sys as _sys, pathlib as _pathlib
+_PKG_ROOT = str(_pathlib.Path(__file__).resolve().parents[1])
+if _PKG_ROOT not in _sys.path:
+    _sys.path.insert(0, _PKG_ROOT)
+
 from Modules.Stream import Module
 
 module = Module("record_tool")
@@ -52,7 +58,7 @@ HOTKEY_CANDIDATES = [
 ]
 
 # src/python -> src -> 项目根
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 OUTPUT_DIR = PROJECT_ROOT / "data" / "recordings"
 
 

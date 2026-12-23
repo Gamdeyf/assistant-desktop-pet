@@ -179,8 +179,40 @@ class Agent():
         return funcs[0] if funcs else None
 
     @staticmethod
+    def _parse_arg_docs(doc: str) -> dict:
+        """从 Google 风格 docstring 的 Args 段提取参数说明: name -> description。
+
+        支持 ``name: 说明`` 与 ``name (type): 说明``,缩进更深的行视为续行。
+        """
+        descs = {}
+        arg_indent = None
+        current = None
+        in_args = False
+        for line in doc.splitlines():
+            stripped = line.strip()
+            if not in_args:
+                if re.match(r"(Args|Arguments|参数)\s*[:：]", stripped):
+                    in_args = True
+                continue
+            if not stripped:
+                continue
+            indent = len(line) - len(line.lstrip())
+            if arg_indent is None:
+                arg_indent = indent
+            if indent < arg_indent:
+                break  # Args 段结束
+            if indent == arg_indent:
+                m = re.match(r"(\w+)\s*(\([^)]*\))?\s*[:：]\s*(.*)", stripped)
+                if m:
+                    current = m.group(1)
+                    descs[current] = m.group(3).strip()
+            elif current:
+                descs[current] = (descs[current] + " " + stripped).strip()
+        return descs
+
+    @staticmethod
     def _params_schema(func) -> dict:
-        """从函数签名和类型注解生成 JSON Schema 参数。"""
+        """从函数签名、类型注解和 docstring 的 Args 段生成 JSON Schema 参数。"""
         type_map = {
             str: "string",
             int: "integer",
@@ -189,12 +221,16 @@ class Agent():
             list: "array",
             dict: "object",
         }
+        arg_docs = Agent._parse_arg_docs(inspect.getdoc(func) or "")
         properties = {}
         required = []
         for name, param in inspect.signature(func).parameters.items():
             if name in ("self", "cls"):
                 continue
-            properties[name] = {"type": type_map.get(param.annotation, "string")}
+            prop = {"type": type_map.get(param.annotation, "string")}
+            if name in arg_docs:
+                prop["description"] = arg_docs[name]
+            properties[name] = prop
             if param.default is inspect.Parameter.empty:
                 required.append(name)
 

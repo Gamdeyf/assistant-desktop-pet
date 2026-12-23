@@ -19,6 +19,11 @@ class CurrentTime:
     """获取当前时间,可指定格式"""
 
     def run(self, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
+        """返回格式化后的当前时间。
+
+        Args:
+            fmt: strftime 格式串,如 %Y-%m-%d、%H:%M
+        """
         return datetime.now().strftime(fmt)
 
 
@@ -26,7 +31,11 @@ class Call_for_help:
     """向云端大模型寻求帮助"""
 
     def run(self, prompt: str) -> str:
-        """把问题发给云端模型,返回一次性的文字回复。"""
+        """把问题发给云端模型,返回一次性的文字回复。
+
+        Args:
+            prompt: 要询问云端模型的完整问题
+        """
         model = Config().agent_model
         cloud = model.get("cloud", {}) or {}
         # 本地模型开启"配合云端"时使用云端设置,否则用模型自身的远程配置
@@ -53,7 +62,11 @@ class Open_file:
     """用默认应用打开文件，或者打开应用"""
 
     def run(self, path: str) -> str:
-        """打开文件、文件夹或应用,返回执行结果。"""
+        """打开文件、文件夹或应用,返回执行结果。
+
+        Args:
+            path: 文件/文件夹的完整路径,或 PATH 中可找到的应用名
+        """
         target = os.path.expanduser(path.strip().strip('"').strip("'"))
         if not target:
             return "路径为空"
@@ -82,7 +95,12 @@ class List_dir:
     """查看指定文件夹目录,列出其中的文件和子文件夹"""
 
     def run(self, path: str = ".", show_hidden: bool = False) -> str:
-        """列出目录内容;默认不显示隐藏项,最多显示 300 项。"""
+        """列出目录内容;默认不显示隐藏项,最多显示 300 项。
+
+        Args:
+            path: 要查看的文件夹路径,默认当前目录
+            show_hidden: 是否包含以 . 开头的隐藏项
+        """
         target = os.path.expanduser(path.strip().strip('"').strip("'")) or "."
         if not os.path.exists(target):
             return f"路径不存在: {target}"
@@ -131,7 +149,12 @@ class Read_file:
     MAX_CHARS = 20000
 
     def run(self, path: str, max_chars: int = 20000) -> str:
-        """读取文本文件;默认最多返回 20000 个字符。"""
+        """读取文本文件;默认最多返回 20000 个字符。
+
+        Args:
+            path: 文本文件路径
+            max_chars: 返回的最大字符数,超出部分截断
+        """
         target = os.path.expanduser(path.strip().strip('"').strip("'"))
         if not target:
             return "路径为空"
@@ -156,7 +179,13 @@ class Write_file:
     """写入文本文件,可追加或覆盖"""
 
     def run(self, path: str, content: str, append: bool = False) -> str:
-        """写入文本文件;append 为 True 时追加,否则覆盖。父目录不存在会自动创建。"""
+        """写入文本文件;append 为 True 时追加,否则覆盖。父目录不存在会自动创建。
+
+        Args:
+            path: 目标文件路径
+            content: 要写入的文本内容
+            append: 是否追加到文件末尾
+        """
         target = os.path.expanduser(path.strip().strip('"').strip("'"))
         if not target:
             return "路径为空"
@@ -178,7 +207,12 @@ class Ask_user:
     """向用户弹出输入框询问问题并等待回答"""
 
     def run(self, question: str, default: str = "") -> str:
-        """弹出输入框向用户提问,返回用户输入的内容;用户取消时返回提示。"""
+        """弹出输入框向用户提问,返回用户输入的内容;用户取消时返回提示。
+
+        Args:
+            question: 要展示给用户的问题
+            default: 输入框中的默认文本,可留空
+        """
         try:
             from PySide6.QtWidgets import QApplication, QInputDialog
         except ImportError:
@@ -201,7 +235,13 @@ class Find_file:
     IGNORE_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv"}
 
     def run(self, name: str, path: str = ".", max_results: int = 50) -> str:
-        """按文件名查找,支持 * ? 通配符,返回匹配的完整路径。"""
+        """按文件名查找,支持 * ? 通配符,返回匹配的完整路径。
+
+        Args:
+            name: 文件名或通配符模式,如 report、*.png
+            path: 搜索的根目录,默认当前目录
+            max_results: 最多返回的匹配数量
+        """
         keyword = name.strip().strip('"').strip("'")
         if not keyword:
             return "文件名不能为空"

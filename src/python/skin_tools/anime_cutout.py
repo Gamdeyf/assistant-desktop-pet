@@ -19,6 +19,12 @@ from rembg import new_session, remove
 from scipy import ndimage
 from scipy.ndimage import gaussian_filter
 
+# 兼容从任意工作目录运行:把包根(src/python)加入模块搜索路径
+import sys as _sys, pathlib as _pathlib
+_PKG_ROOT = str(_pathlib.Path(__file__).resolve().parents[1])
+if _PKG_ROOT not in _sys.path:
+    _sys.path.insert(0, _PKG_ROOT)
+
 from Modules.Stream import Module
 
 module = Module("anime_cutout")
@@ -29,7 +35,7 @@ try:
 except Exception:
     pass
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ROOT = PROJECT_ROOT / "data" / "recordings"
 
 

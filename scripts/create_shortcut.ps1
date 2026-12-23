@@ -1,12 +1,13 @@
-﻿# 在桌面创建 Assistant V0.3 快捷方式。
+﻿# 在桌面创建 Assistant 快捷方式(源码版,无控制台窗口)。
 $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Exe = Join-Path $Root "dist\Assistant\Assistant.exe"
+$Launcher = Join-Path $Root "scripts\run_hidden.vbs"
+$Wscript = Join-Path $env:SystemRoot "System32\wscript.exe"
 $Icon = Join-Path $Root "assets\assistant_v2.ico"
 
-if (-not (Test-Path -LiteralPath $Exe)) {
-    throw "找不到 $Exe，请先运行 scripts\build_exe.ps1"
+if (-not (Test-Path -LiteralPath $Launcher)) {
+    throw "找不到 $Launcher"
 }
 
 $Desktop = [Environment]::GetFolderPath("Desktop")
@@ -17,10 +18,11 @@ foreach ($old in @("Assistant V0.1.lnk", "Assistant V0.2.lnk")) {
 
 $Shell = New-Object -ComObject WScript.Shell
 $Shortcut = $Shell.CreateShortcut($LinkPath)
-$Shortcut.TargetPath = $Exe
-$Shortcut.WorkingDirectory = Split-Path -Parent $Exe
+$Shortcut.TargetPath = $Wscript
+$Shortcut.Arguments = "`"$Launcher`""
+$Shortcut.WorkingDirectory = $Root
 $Shortcut.IconLocation = "$Icon,0"
-$Shortcut.Description = "Assistant 桌宠 V0.3"
+$Shortcut.Description = "Assistant 桌宠 V0.3 (源码版)"
 $Shortcut.Save()
 
 Write-Host "快捷方式已创建: $LinkPath"

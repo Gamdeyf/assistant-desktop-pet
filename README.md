@@ -39,13 +39,13 @@ python -m pip install -r requirements.txt
 
 ```powershell
 ollama serve
-ollama pull qwen3:14b
+ollama pull qwen4-35b-a3b:q4km
 ollama pull qwen3-embedding:0.6b
 ```
 
 默认配置：
 
-- Agent 模型：`qwen3:14b`
+- Agent 模型：`qwen4-35b-a3b:q4km`
 - RAG/Embedding 模型：`qwen3-embedding:0.6b`
 - 本地地址：`http://localhost:11434/v1`
 
@@ -57,6 +57,12 @@ ollama pull qwen3-embedding:0.6b
 
 ```powershell
 python run.py
+```
+
+不想弹出命令行窗口时，双击运行（或用 `env\pythonw.exe run.py`）：
+
+```powershell
+wscript scripts\run_hidden.vbs
 ```
 
 首次运行会自动创建 `data/config.json`。如果 Ollama 未启动，界面仍可正常显示和拖动，但发送聊天消息会提示连接失败。
@@ -118,6 +124,7 @@ Assistant/
 ├─ assets/
 │  └─ assistant.ico           # exe / 快捷方式图标
 ├─ scripts/
+│  ├─ run_hidden.vbs          # 无控制台启动源码版
 │  ├─ build_exe.ps1           # PyInstaller 打包
 │  ├─ create_shortcut.ps1     # 创建桌面快捷方式
 │  └─ add_startup.ps1         # 加入开机自启动
@@ -126,7 +133,8 @@ Assistant/
 │  ├─ Modules/                # 配置、错误、标准输出
 │  ├─ Services/               # Agent、上下文、RAG、桌宠状态
 │  ├─ Tools/                  # 可注册工具
-│  └─ UI/                     # 桌宠、设置、托盘、样式
+│  ├─ UI/                     # 桌宠、设置、托盘、样式
+│  └─ skin_tools/             # 皮肤流水线(录制/抠图/对齐/导出)
 ├─ data/
 │  ├─ config.json             # 用户配置
 │  ├─ tools_instruction.txt
