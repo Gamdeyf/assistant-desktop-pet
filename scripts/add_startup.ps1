@@ -15,8 +15,8 @@ if ([string]::IsNullOrWhiteSpace($Startup)) {
     $Startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup"
 }
 
-$LinkPath = Join-Path $Startup "Assistant V0.3.lnk"
-foreach ($old in @("Assistant V0.1.lnk", "Assistant V0.2.lnk")) {
+$LinkPath = Join-Path $Startup "Assistant V0.4.lnk"
+foreach ($old in @("Assistant V0.1.lnk", "Assistant V0.2.lnk", "Assistant V0.3.lnk")) {
     Remove-Item -LiteralPath (Join-Path $Startup $old) -Force -ErrorAction SilentlyContinue
 }
 $Shell = New-Object -ComObject WScript.Shell
@@ -25,7 +25,7 @@ $Shortcut.TargetPath = $Wscript
 $Shortcut.Arguments = "`"$Launcher`""
 $Shortcut.WorkingDirectory = $Root
 $Shortcut.IconLocation = "$Icon,0"
-$Shortcut.Description = "Assistant 桌宠 V0.3 (源码版)"
+$Shortcut.Description = "Assistant 桌宠 V0.4 (源码版)"
 $Shortcut.Save()
 
 Write-Host "开机自启动已添加: $LinkPath"

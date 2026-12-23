@@ -5,7 +5,7 @@ from Modules.ManualError import ModelCallError
 from Modules.Stream import Module, Config
 
 config = Config()
-module = Module("tools")
+module = Module("General")
 module.log_write("通用工具模块加载")
 
 

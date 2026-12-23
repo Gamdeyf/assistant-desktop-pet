@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
-from Modules.ManualError import ConfigError, FileNotFound, KeyLack, ModelError
+from Modules.ManualError import ConfigError, FileNotFound, ModelError
 from Modules.Stdio import stdio
 
 stdio()
@@ -80,6 +80,32 @@ class Config():
         self.reasoning_effort: ReasoningEffort = "low"
         self.extra_body = {"thinking": {"type": "enabled"}}
 
+        # 桌宠行为:走动开关/速度、状态切换间隔与权重
+        self.pet = {
+            "walk_enabled": True,
+            "walk_speed": 2,          # 每 20ms 移动像素数,越小越慢
+            "status_interval": 3,     # 随机状态轮询秒数
+            "idle_weight": 3,         # 待机/睡觉/走路的相对权重
+            "sleep_weight": 5,
+            "walk_weight": 2,
+        }
+        # 回复气泡:停留时长与外观
+        self.bubble = {
+            "stream_hide_s": 10,      # 流式结束后停留秒数
+            "reply_hide_s": 30,       # 非流式结束后停留秒数
+            "bg_color": "#1c1c2a",
+            "bg_alpha": 235,          # 0-255
+            "border_color": "#89b4fa",
+            "font_size": 0,           # px,0 表示跟随样式表
+        }
+        # 对话行为:历史压缩、工具轮数、Ollama 模型驻留
+        self.chat = {
+            "summary_trigger": 20,    # 历史超过多少条触发压缩
+            "history_keep": 6,        # 压缩时保留最近多少条原文
+            "max_tool_rounds": 8,
+            "keep_alive": "",         # ollama 驻留时间,空=默认;如 "0"/"30m"/"-1"
+        }
+
     # ----- 配置文件读写 -----
     def path(self) -> str:
         """当前配置文件路径。"""
@@ -115,12 +141,16 @@ class Config():
             raise ConfigError(f"配置读取失败: {e}") from e
 
         keys = self.keys()
-        missing = [k for k in keys if k not in configs]
-        if missing:
-            raise KeyLack(f"配置文件缺少键: {', '.join(missing)}")
-
         for k in keys:
-            setattr(self, k, configs[k])
+            if k in configs:
+                setattr(self, k, configs[k])
+            else:
+                # 新版本新增的配置项:保留默认值并回写补齐,不影响启动
+                module.log_write(f"配置缺少键 {k},使用默认值")
+        try:
+            self.save()
+        except ConfigError:
+            pass
         return self
 
 

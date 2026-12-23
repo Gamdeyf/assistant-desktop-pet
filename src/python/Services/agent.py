@@ -28,7 +28,10 @@ class Agent():
         self.reasoning_effort = config.reasoning_effort
         self.extra_body = config.extra_body
         self.stream = config.stream
-        self.max_tool_rounds = 8
+        chat = config.chat
+        self.max_tool_rounds = max(1, int(chat.get("max_tool_rounds", 8)))
+        # ollama 模型驻留时间,空串表示用服务端默认
+        self.keep_alive = str(chat.get("keep_alive", "") or "")
 
         # 已注册的工具: name -> {"func", "definition"}
         self._tools: dict[str, dict] = {}
@@ -80,6 +83,9 @@ class Agent():
         self.reasoning_effort = config.reasoning_effort
         self.extra_body = config.extra_body
         self.stream = config.stream
+        chat = config.chat
+        self.max_tool_rounds = max(1, int(chat.get("max_tool_rounds", 8)))
+        self.keep_alive = str(chat.get("keep_alive", "") or "")
         self.context.enable_user_memory = config.enable_user_memory
 
         base_url = "http://localhost:11434/v1" if self.local else self.url
@@ -293,11 +299,15 @@ class Agent():
         return messages
 
     def _create(self, messages: list, stream: bool = False):
+        extra = dict(self.extra_body or {})
+        # 配置了驻留时间就透传给 ollama(远程 OpenAI 兼容端点会忽略该字段)
+        if self.keep_alive:
+            extra["keep_alive"] = self.keep_alive
         kwargs = {
             "model": self.model,
             "messages": messages,
             "reasoning_effort": self.reasoning_effort,
-            "extra_body": self.extra_body,
+            "extra_body": extra,
             "stream": stream,
         }
         tools = self._tool_definitions()

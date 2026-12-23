@@ -43,10 +43,6 @@ stdio()
 module = Module("FloatingWindow")
 
 
-def init():
-    Module("floating_window")
-
-
 class SpeechBubble(QWidget):
     """漫画式椭圆气泡:半透明背景 + 指向人物的尖角。"""
 
@@ -65,10 +61,28 @@ class SpeechBubble(QWidget):
         self.edit.setReadOnly(True)
         self.edit.setFrameShape(QFrame.Shape.NoFrame)
         self.edit.viewport().setAutoFillBackground(False)
-        self.edit.setStyleSheet(
-            "QTextEdit#speechText { background: transparent; border: none;"
-            " color: #e6e6e6; padding: 4px 8px; }"
-        )
+
+        self.apply_config()
+
+    def apply_config(self):
+        """从配置读取气泡颜色、透明度与字号并应用。"""
+        bubble = Config().bubble
+        fill = QColor(bubble.get("bg_color", "#1c1c2a"))
+        fill.setAlpha(min(255, max(0, int(bubble.get("bg_alpha", 235)))))
+        border = QColor(bubble.get("border_color", "#89b4fa"))
+        border.setAlpha(min(255, max(0, int(bubble.get("border_alpha", 200)))))
+        self._fill, self._border = fill, border
+
+        css = ("QTextEdit#speechText { background: transparent; border: none;"
+               " color: #e6e6e6; padding: 4px 8px;")
+        try:
+            font_size = int(bubble.get("font_size", 0) or 0)
+        except (TypeError, ValueError):
+            font_size = 0
+        if font_size > 0:
+            css += f" font-size: {font_size}px;"
+        self.edit.setStyleSheet(css + " }")
+        self.update()
 
     # 供 FloatingWindow 逐字写入 / 读取
     def append(self, text: str):
@@ -173,9 +187,6 @@ class SpeechBubble(QWidget):
 class FloatingWindow(DraggableWindow):
     """桌宠窗口:根据 size 切换小 / 中 / 大三种布局。"""
 
-    _STREAM_HIDE_MS = 10000   # 流式结束后气泡停留时间
-    _REPLY_HIDE_MS = 30000    # 非流式结束后气泡停留时间
-
     def __init__(self, elf: Elf, agent=None, parent=None):
         super().__init__(parent)
         self.elf = elf
@@ -262,7 +273,7 @@ class FloatingWindow(DraggableWindow):
         self.elf.location = [self.x(), self.y()]
         self._status_timer = QTimer(self)
         self._status_timer.timeout.connect(self.elf.random_status)
-        self._status_timer.start(3000)
+        self._status_timer.start(self._status_interval_ms())
 
         self._move_timer = QTimer(self)
         self._move_timer.timeout.connect(self._move_step)
@@ -278,18 +289,28 @@ class FloatingWindow(DraggableWindow):
         self._bubble_timer.setSingleShot(True)
         self._bubble_timer.timeout.connect(self._hide_bubble)
 
+    def _status_interval_ms(self) -> int:
+        """状态轮询间隔,来自设置(秒),非法时退回 3 秒。"""
+        try:
+            return max(1, int(self.config.pet.get("status_interval", 3))) * 1000
+        except (TypeError, ValueError):
+            return 3000
+
+    def _hide_ms(self, key: str, default_s: float) -> int:
+        """气泡停留时长(配置为秒,转成毫秒),非法时退回默认。"""
+        try:
+            return max(1000, int(float(self.config.bubble.get(key, default_s)) * 1000))
+        except (TypeError, ValueError):
+            return int(default_s * 1000)
+
     # ------------------------------------------------------------------
     # 布局:小 / 中 / 大
     # ------------------------------------------------------------------
     def _apply_layout(self):
-        size = self.config.window.get("size", 200)
-
-        if size < 100:
-            self._mode = "small"
-        elif size < 300:
-            self._mode = "medium"
-        else:
-            self._mode = "large"
+        # 模式由 Elf 统一维护(配置优先,缺省按宽度推断),这里只取结果
+        self._mode = getattr(self.elf, "mode", None) or Elf.infer_mode(
+            self.config.window.get("size", 200)
+        )
 
         self.pet_label.setVisible(True)
         # 输入框统一由鼠标悬停控制,初始隐藏
@@ -596,6 +617,13 @@ class FloatingWindow(DraggableWindow):
     # ------------------------------------------------------------------
     def _move_step(self):
         """Walking 时朝目标位置移动，并按水平方向切换左右动作。"""
+        # 关闭走动后直接回到待机
+        if not getattr(self.elf, "walk_enabled", True):
+            if self.elf.status == Status.Walking:
+                self.elf.status = Status.Idle
+            self._set_anim("idle")
+            return
+
         # 鼠标经过悬浮窗时停下
         if self._mouse_over:
             if self.elf.status == Status.Walking:
@@ -661,7 +689,7 @@ class FloatingWindow(DraggableWindow):
                     self.display.setTextCursor(cursor)
                     self.display.ensureCursorVisible()
                     QApplication.processEvents()
-                self._bubble_timer.start(self._STREAM_HIDE_MS)
+                self._bubble_timer.start(self._hide_ms("stream_hide_s", 10))
             else:
                 result = self.agent.chat(text)
                 cursor = self.display.textCursor()
@@ -672,19 +700,19 @@ class FloatingWindow(DraggableWindow):
                 if result["text"].strip():
                     self._has_reply = True
                     self._update_display_visible()
-                self._bubble_timer.start(self._REPLY_HIDE_MS)
+                self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
         except AssistantError as e:
             module.log_write(f"对话失败[{e.ERROR_CODE}]: {e}")
             self._has_reply = True
             self._update_display_visible()
             self.display.append(f"\n[错误 {e.ERROR_CODE}] {e}")
-            self._bubble_timer.start(self._REPLY_HIDE_MS)
+            self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
         except Exception as e:
             module.log_write(f"未预期的对话错误: {e}")
             self._has_reply = True
             self._update_display_visible()
             self.display.append(f"\n[错误] {e}")
-            self._bubble_timer.start(self._REPLY_HIDE_MS)
+            self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
         finally:
             self.input_box.setEnabled(True)
 
@@ -707,11 +735,13 @@ class FloatingWindow(DraggableWindow):
             self.show()
 
     def refresh(self):
-        """设置保存后刷新名字、尺寸、布局和层级。"""
+        """设置保存后刷新名字、尺寸、布局、层级和气泡样式。"""
         self.setWindowTitle(self.elf.name)
         self.setFixedSize(*self.elf.size)
         self._apply_layout()
         self._apply_window_layer()
+        self._status_timer.setInterval(self._status_interval_ms())
+        self.display.apply_config()
         if self.isVisible():
             self.show()
 

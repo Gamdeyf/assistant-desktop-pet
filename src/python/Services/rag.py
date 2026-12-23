@@ -128,6 +128,36 @@ class VectorStore:
                 rows = conn.execute("SELECT text FROM memories ORDER BY id").fetchall()
         return [row[0] for row in rows]
 
+    def all_items(self) -> list[tuple[int, str, str]]:
+        """返回全部记忆 (id, scope, text),供记忆管理界面列出与删除。"""
+        with self._open() as conn:
+            rows = conn.execute(
+                "SELECT id, scope, text FROM memories ORDER BY scope, id"
+            ).fetchall()
+        return [(r[0], r[1], r[2]) for r in rows]
+
+    def delete(self, memory_id: int) -> None:
+        """按 id 删除一条记忆。"""
+        try:
+            with self._open() as conn:
+                conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+        except sqlite3.Error as e:
+            module.log_write(f"删除记忆失败: {e}")
+            raise MemoryStoreError(f"删除记忆失败: {e}") from e
+        module.log_write(f"删除记忆 id={memory_id}")
+
+    def delete_scope(self, scope: str) -> int:
+        """清空某个 scope 的全部记忆,返回删除条数。"""
+        try:
+            with self._open() as conn:
+                cur = conn.execute("DELETE FROM memories WHERE scope = ?", (scope,))
+                count = cur.rowcount
+        except sqlite3.Error as e:
+            module.log_write(f"清空记忆失败: {e}")
+            raise MemoryStoreError(f"清空记忆失败: {e}") from e
+        module.log_write(f"清空记忆 scope={scope} count={count}")
+        return count
+
     def search(self, query: str, scope: str = "agent", top_k: int = 3) -> list[str]:
         """按余弦相似度返回某个 scope 下最相关的文本。"""
         if self.count(scope) == 0:

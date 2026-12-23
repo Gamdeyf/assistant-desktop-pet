@@ -6,27 +6,58 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from Modules.ManualError import ConfigError
 from Modules.Stream import Config, Module
-from PySide6.QtCore import Qt, Signal
+from Services.elf import Elf
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
+    QGridLayout,
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
     QLineEdit,
     QCheckBox,
-    QComboBox,
-    QSlider,
     QScrollArea,
     QLabel,
     QFrame,
     QFileDialog,
     QMessageBox,
+    QColorDialog,
 )
 
+from UI.nowheel import NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider
 from UI.style import load_style
 
 module = Module("Settings")
+
+
+class ColorButton(QPushButton):
+    """颜色选择按钮:显示当前色块,点击弹出系统调色板。"""
+
+    def __init__(self, color: str = "#000000", parent=None):
+        super().__init__(parent)
+        self.color = color
+        # qss 用 kind 属性匹配,统一形状与内边距
+        self.setProperty("kind", "colorBtn")
+        self.setFixedHeight(28)
+        self.clicked.connect(self.pick)
+        self._refresh()
+
+    def pick(self):
+        chosen = QColorDialog.getColor(QColor(self.color), self, "选择颜色")
+        if chosen.isValid():
+            self.color = chosen.name()
+            self._refresh()
+
+    def _refresh(self):
+        # 深色底用浅色字,保证色块上的文字可读;形状交给 qss
+        text_color = "#ffffff" if QColor(self.color).lightnessF() < 0.5 else "#000000"
+        self.setText(self.color)
+        self.setStyleSheet(
+            f"background: {self.color}; color: {text_color};"
+            " border: 1px solid rgba(255, 255, 255, 140);"
+        )
 
 
 class ModelSection(QWidget):
@@ -159,6 +190,9 @@ class SettingWindow(QWidget):
         self._drag_pos = None
         self._layout_editor = None
         self._history_window = None
+        self._memory_window = None
+        self._anchors: dict[str, QWidget] = {}   # 导航名 -> 分区标题控件
+        self._nav: dict[str, QPushButton] = {}   # 导航名 -> 左侧按钮
 
         # 窗口:无边框 + 半透明 + 置顶(自定义关闭按钮和拖动)
         self.setWindowFlags(
@@ -191,19 +225,34 @@ class SettingWindow(QWidget):
         panel_layout.addLayout(top)
 
         tab = QVBoxLayout()
-        tabs = ["set", "text"]
-
-        # 左侧引导按键
-        for t in tabs:
-            button = QPushButton(t)
+        # 左侧快捷导航:(按钮文字, 分区锚点标题)
+        for name, anchor in [
+            ("悬浮窗", "悬浮窗设置"),
+            ("桌宠行为", "桌宠行为"),
+            ("回复气泡", "回复气泡"),
+            ("程序设置", "程序设置"),
+            ("智能体", "智能体设置"),
+            ("模型设置", "模型设置"),
+        ]:
+            button = QPushButton(name)
+            button.setProperty("kind", "navBtn")
+            button.setCheckable(True)
+            button.clicked.connect(
+                lambda _checked, a=anchor: self._goto_section(a)
+            )
             tab.addWidget(button)
+            self._nav[anchor] = button
         tab.addStretch()          # 按钮靠上排列
         top.addLayout(tab)
 
-        box = QScrollArea()
-        box.setFrameShape(QFrame.Shape.NoFrame)
-        box.viewport().setAutoFillBackground(False)
-        top.addWidget(box, 1)
+        self._scroll = QScrollArea()
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.viewport().setAutoFillBackground(False)
+        top.addWidget(self._scroll, 1)
+        # 手动滚动时导航高亮跟随当前分区
+        self._scroll.verticalScrollBar().valueChanged.connect(
+            self._sync_nav_with_scroll
+        )
 
         self.close_btn = QPushButton("×")
         self.close_btn.setObjectName("closeBtn")
@@ -214,19 +263,18 @@ class SettingWindow(QWidget):
         inner = QWidget()
         inner.setAutoFillBackground(False)
         layout = QVBoxLayout(inner)
-        box.setWidget(inner)
-        box.setWidgetResizable(True)
+        self._scroll.setWidget(inner)
+        self._scroll.setWidgetResizable(True)
 
         # 悬浮窗设置
-        layout.addWidget(QLabel("悬浮窗设置"))
-        layout.addWidget(QLabel(""))
+        self._section(layout, "悬浮窗设置")
 
         layout.addWidget(QLabel("助手名字："))
         self.name_line = QLineEdit(self.set.elf_name)
         layout.addWidget(self.name_line)
 
         layout.addWidget(QLabel("悬浮窗层级："))
-        self.layer_combo = QComboBox()
+        self.layer_combo = NoWheelComboBox()
         self.layer_combo.addItem("置顶", "top")
         self.layer_combo.addItem("置底", "bottom")
         self.layer_combo.addItem("正常", "normal")
@@ -234,19 +282,32 @@ class SettingWindow(QWidget):
         self.layer_combo.setCurrentIndex(idx if idx >= 0 else 0)
         layout.addWidget(self.layer_combo)
 
-        layout.addWidget(QLabel("窗口大小："))
+        layout.addWidget(QLabel("窗口模式："))
+        self.mode_combo = NoWheelComboBox()
+        for text, value in [
+            ("小：仅桌宠", "small"),
+            ("中：悬停显示输入框", "medium"),
+            ("大：输入框 + 回复气泡 + 自定义布局", "large"),
+        ]:
+            self.mode_combo.addItem(text, value)
+        init_mode = self.set.window.get("mode") or Elf.infer_mode(
+            int(self.set.window.get("size", 200))
+        )
+        idx = self.mode_combo.findData(init_mode)
+        self.mode_combo.setCurrentIndex(idx if idx >= 0 else 1)
+        layout.addWidget(self.mode_combo)
+
+        layout.addWidget(QLabel("窗口宽度："))
         size_row = QHBoxLayout()
-        self.size_slider = QSlider(Qt.Orientation.Horizontal)
-        self.size_slider.setRange(50, 500)
-        self.size_slider.setValue(int(self.set.window.get("size", 200)))
+        self.size_slider = NoWheelSlider(Qt.Orientation.Horizontal)
         size_row.addWidget(self.size_slider)
 
-        self.size_label = QLabel(str(self.size_slider.value()))
+        self.size_label = QLabel()
         size_row.addWidget(self.size_label)
         layout.addLayout(size_row)
 
         self.size_slider.valueChanged.connect(
-            lambda value: self.size_label.setText(str(value))
+            lambda value: self.size_label.setText(f"{value} px")
         )
 
         layout.addWidget(QLabel("大窗口页面布局："))
@@ -254,10 +315,87 @@ class SettingWindow(QWidget):
         self.layout_btn.clicked.connect(self.open_layout_editor)
         layout.addWidget(self.layout_btn)
 
+        self.mode_combo.currentIndexChanged.connect(
+            lambda: self._apply_mode(self.mode_combo.currentData(), user=True)
+        )
+
+        # 桌宠行为
+        pet = self.set.pet if isinstance(self.set.pet, dict) else {}
+        bubble = self.set.bubble if isinstance(self.set.bubble, dict) else {}
+
+        self._section(layout, "桌宠行为")
+
+        self.walk_check = QCheckBox("允许随机走动")
+        self.walk_check.setChecked(bool(pet.get("walk_enabled", True)))
+        layout.addWidget(self.walk_check)
+
+        layout.addWidget(QLabel("走动速度（越大越快）："))
+        speed_row = QHBoxLayout()
+        self.speed_slider = NoWheelSlider(Qt.Orientation.Horizontal)
+        self.speed_slider.setRange(1, 6)
+        self.speed_slider.setValue(self._clamp(pet.get("walk_speed", 2), 1, 6))
+        self.speed_label = QLabel(str(self.speed_slider.value()))
+        speed_row.addWidget(self.speed_slider)
+        speed_row.addWidget(self.speed_label)
+        layout.addLayout(speed_row)
+        self.speed_slider.valueChanged.connect(
+            lambda v: self.speed_label.setText(str(v))
+        )
+
+        behavior = QGridLayout()
+        behavior.addWidget(QLabel("状态切换间隔(秒)："), 0, 0)
+        self.interval_spin = self._spin(pet.get("status_interval", 3), 1, 20)
+        behavior.addWidget(self.interval_spin, 1, 0)
+        behavior.addWidget(QLabel("待机权重："), 0, 1)
+        self.idle_spin = self._spin(pet.get("idle_weight", 3), 0, 10)
+        behavior.addWidget(self.idle_spin, 1, 1)
+        behavior.addWidget(QLabel("睡觉权重："), 0, 2)
+        self.sleep_spin = self._spin(pet.get("sleep_weight", 5), 0, 10)
+        behavior.addWidget(self.sleep_spin, 1, 2)
+        behavior.addWidget(QLabel("走动权重："), 0, 3)
+        self.walk_spin = self._spin(pet.get("walk_weight", 2), 0, 10)
+        behavior.addWidget(self.walk_spin, 1, 3)
+        layout.addLayout(behavior)
+
+        # 回复气泡外观
+        self._section(layout, "回复气泡")
+
+        bubble_grid = QGridLayout()
+        bubble_grid.addWidget(QLabel("流式停留(秒)："), 0, 0)
+        self.stream_hide_spin = self._spin(bubble.get("stream_hide_s", 10), 1, 300)
+        bubble_grid.addWidget(self.stream_hide_spin, 1, 0)
+        bubble_grid.addWidget(QLabel("普通停留(秒)："), 0, 1)
+        self.reply_hide_spin = self._spin(bubble.get("reply_hide_s", 30), 1, 600)
+        bubble_grid.addWidget(self.reply_hide_spin, 1, 1)
+        bubble_grid.addWidget(QLabel("字号(0=默认)："), 0, 2)
+        self.font_spin = self._spin(bubble.get("font_size", 0), 0, 40)
+        bubble_grid.addWidget(self.font_spin, 1, 2)
+        layout.addLayout(bubble_grid)
+
+        alpha_row = QHBoxLayout()
+        alpha_row.addWidget(QLabel("背景不透明度："))
+        self.alpha_slider = NoWheelSlider(Qt.Orientation.Horizontal)
+        self.alpha_slider.setRange(0, 255)
+        self.alpha_slider.setValue(self._clamp(bubble.get("bg_alpha", 235), 0, 255))
+        self.alpha_label = QLabel(str(self.alpha_slider.value()))
+        alpha_row.addWidget(self.alpha_slider, 1)
+        alpha_row.addWidget(self.alpha_label)
+        layout.addLayout(alpha_row)
+        self.alpha_slider.valueChanged.connect(
+            lambda v: self.alpha_label.setText(str(v))
+        )
+
+        color_row = QHBoxLayout()
+        color_row.addWidget(QLabel("背景色："))
+        self.bg_btn = ColorButton(str(bubble.get("bg_color", "#1c1c2a")))
+        color_row.addWidget(self.bg_btn)
+        color_row.addWidget(QLabel("边框色："))
+        self.border_btn = ColorButton(str(bubble.get("border_color", "#89b4fa")))
+        color_row.addWidget(self.border_btn)
+        layout.addLayout(color_row)
+
         # 程序设置
-        layout.addWidget(QLabel(""))
-        layout.addWidget(QLabel("程序设置"))
-        layout.addWidget(QLabel(""))
+        self._section(layout, "程序设置")
 
         layout.addWidget(QLabel("文件保存位置："))
         self.path = QPushButton("点击选择文件夹")
@@ -265,9 +403,7 @@ class SettingWindow(QWidget):
         layout.addWidget(self.path)
 
         # 智能体设置
-        layout.addWidget(QLabel(""))
-        layout.addWidget(QLabel("智能体设置"))
-        layout.addWidget(QLabel(""))
+        self._section(layout, "智能体设置")
 
         self.memory_check = QCheckBox("允许智能体记住你的习惯、物品等个人信息")
         self.memory_check.setChecked(self.set.enable_user_memory)
@@ -278,7 +414,7 @@ class SettingWindow(QWidget):
         layout.addWidget(self.stream_check)
 
         layout.addWidget(QLabel("思考等级："))
-        self.effort_combo = QComboBox()
+        self.effort_combo = NoWheelComboBox()
         for text, value in [
             ("无", "none"),
             ("最低", "minimal"),
@@ -291,14 +427,48 @@ class SettingWindow(QWidget):
         self.effort_combo.setCurrentIndex(idx if idx >= 0 else 2)
         layout.addWidget(self.effort_combo)
 
+        # 对话行为与模型驻留
+        chat = self.set.chat if isinstance(self.set.chat, dict) else {}
+        chat_grid = QGridLayout()
+        chat_grid.addWidget(QLabel("历史压缩触发(条)："), 0, 0)
+        self.trigger_spin = self._spin(chat.get("summary_trigger", 20), 6, 200)
+        chat_grid.addWidget(self.trigger_spin, 1, 0)
+        chat_grid.addWidget(QLabel("压缩保留(条)："), 0, 1)
+        self.keep_spin = self._spin(chat.get("history_keep", 6), 2, 100)
+        chat_grid.addWidget(self.keep_spin, 1, 1)
+        chat_grid.addWidget(QLabel("工具调用轮数："), 0, 2)
+        self.rounds_spin = self._spin(chat.get("max_tool_rounds", 8), 1, 30)
+        chat_grid.addWidget(self.rounds_spin, 1, 2)
+        chat_grid.addWidget(QLabel("模型驻留时间："), 0, 3)
+        self.keepalive_combo = NoWheelComboBox()
+        for text, value in [
+            ("默认(5分钟)", ""),
+            ("用完立即卸载", "0"),
+            ("30分钟", "30m"),
+            ("1小时", "1h"),
+            ("常驻内存", "-1"),
+        ]:
+            self.keepalive_combo.addItem(text, value)
+        ka_idx = self.keepalive_combo.findData(str(chat.get("keep_alive", "") or ""))
+        self.keepalive_combo.setCurrentIndex(ka_idx if ka_idx >= 0 else 0)
+        chat_grid.addWidget(self.keepalive_combo, 1, 3)
+        layout.addLayout(chat_grid)
+
+        layout.addWidget(QLabel("长期记忆："))
+        self.memory_btn = QPushButton("管理长期记忆（查看/删除）")
+        self.memory_btn.clicked.connect(self.open_memory)
+        layout.addWidget(self.memory_btn)
+
         layout.addWidget(QLabel("历史消息："))
         self.history_btn = QPushButton("查看历史消息")
         self.history_btn.clicked.connect(self.open_history)
         layout.addWidget(self.history_btn)
 
-        # Agent 模型
+        # Agent 模型(导航锚点:模型设置)
         layout.addWidget(QLabel(""))
-        layout.addWidget(QLabel("Agent模型："))
+        model_head = QLabel("Agent模型：")
+        layout.addWidget(model_head)
+        self._anchors["模型设置"] = model_head
         self.agent_section = ModelSection(self.set.agent_model, with_cloud=True)
         layout.addWidget(self.agent_section)
 
@@ -308,12 +478,87 @@ class SettingWindow(QWidget):
         self.rag_section = ModelSection(self.set.rag_model)
         layout.addWidget(self.rag_section)
 
-        # 保存按钮
-        self.save_btn = QPushButton("保存")
-        self.save_btn.clicked.connect(self.save_settings)
-        layout.addWidget(self.save_btn)
+        # 初始化滑块范围与默认宽度(先设范围再设值,避免被旧范围截断)
+        low, high = Elf.MODE_RANGES[init_mode]
+        self.size_slider.setRange(low, high)
+        self.size_slider.setValue(int(self.set.window.get("size", 200)))
+        self._apply_mode(init_mode)
+
+        # 默认选中第一个导航项
+        first = next(iter(self._nav.values()), None)
+        if first is not None:
+            first.setChecked(True)
 
         load_style(self)
+
+    def _section(self, layout: QVBoxLayout, title: str) -> QLabel:
+        """添加分区标题并注册为导航锚点。"""
+        layout.addWidget(QLabel(""))
+        label = QLabel(title)
+        label.setProperty("kind", "sectionHead")
+        layout.addWidget(label)
+        layout.addWidget(QLabel(""))
+        self._anchors[title] = label
+        return label
+
+    def _goto_section(self, anchor: str):
+        """滚动到指定分区并把对应导航按钮置为选中。"""
+        widget = self._anchors.get(anchor)
+        if widget is None:
+            return
+        self._scroll.ensureWidgetVisible(widget, 0, 16)
+        for name, button in self._nav.items():
+            button.setChecked(name == anchor)
+
+    def _sync_nav_with_scroll(self, _value: int = 0):
+        """按滚动位置高亮导航:取已通过视口顶部的最后一个分区锚点。"""
+        if not self._anchors:
+            return
+        viewport = self._scroll.viewport()
+        threshold = viewport.rect().top() + 8
+        current = None
+        best_y = None
+        for title, widget in self._anchors.items():
+            if not widget.isVisible():
+                continue
+            y = widget.mapTo(viewport, QPoint(0, 0)).y()
+            if y <= threshold and (best_y is None or y > best_y):
+                best_y, current = y, title
+        if current is None:
+            # 还在最顶部,顶部之上没有已通过的锚点
+            current = next(iter(self._anchors))
+        for name, button in self._nav.items():
+            button.setChecked(name == current)
+
+    @staticmethod
+    def _clamp(value, lo: int, hi: int) -> int:
+        """任意配置值转整数并夹到 [lo, hi],非法值退回下界。"""
+        try:
+            return max(lo, min(hi, int(value)))
+        except (TypeError, ValueError):
+            return lo
+
+    @staticmethod
+    def _spin(value, lo: int, hi: int) -> NoWheelDoubleSpinBox:
+        """创建无滚轮副作用的整数微调框。"""
+        spin = NoWheelDoubleSpinBox()
+        spin.setDecimals(0)
+        spin.setRange(lo, hi)
+        spin.setValue(SettingWindow._clamp(value, lo, hi))
+        spin.setToolTip("点右侧按钮：上半加、下半减")
+        return spin
+
+    def _apply_mode(self, mode: str, user: bool = False):
+        """按模式切换推荐宽度范围;用户切换导致超范围时跳到该模式默认宽度。"""
+        low, high = Elf.MODE_RANGES[mode]
+        value = self.size_slider.value()
+        self.size_slider.setRange(low, high)
+        if user and not low <= value <= high:
+            value = Elf.MODE_DEFAULTS[mode]
+        self.size_slider.setValue(min(max(value, low), high))
+        self.size_label.setText(f"{self.size_slider.value()} px")
+        self.layout_btn.setEnabled(mode == "large")
+        self.layout_btn.setToolTip("" if mode == "large" else "仅大窗口模式可编辑页面布局")
 
     def save_settings(self):
         """把界面设置写回配置文件。"""
@@ -323,6 +568,30 @@ class SettingWindow(QWidget):
         self.set.window_layer = self.layer_combo.currentData()
         self.set.reasoning_effort = self.effort_combo.currentData()
         self.set.window["size"] = self.size_slider.value()
+        self.set.window["mode"] = self.mode_combo.currentData()
+        self.set.pet = {
+            "walk_enabled": self.walk_check.isChecked(),
+            "walk_speed": self.speed_slider.value(),
+            "status_interval": int(self.interval_spin.value()),
+            "idle_weight": int(self.idle_spin.value()),
+            "sleep_weight": int(self.sleep_spin.value()),
+            "walk_weight": int(self.walk_spin.value()),
+        }
+        self.set.bubble = {
+            "stream_hide_s": int(self.stream_hide_spin.value()),
+            "reply_hide_s": int(self.reply_hide_spin.value()),
+            "font_size": int(self.font_spin.value()),
+            "bg_color": self.bg_btn.color,
+            "bg_alpha": self.alpha_slider.value(),
+            "border_color": self.border_btn.color,
+            "border_alpha": 200,
+        }
+        self.set.chat = {
+            "summary_trigger": int(self.trigger_spin.value()),
+            "history_keep": int(self.keep_spin.value()),
+            "max_tool_rounds": int(self.rounds_spin.value()),
+            "keep_alive": self.keepalive_combo.currentData() or "",
+        }
         self.set.agent_model = self.agent_section.value()
         self.set.rag_model = self.rag_section.value()
         try:
@@ -344,6 +613,17 @@ class SettingWindow(QWidget):
         self._history_window.move_center()
         self._history_window.show()
         self._history_window.raise_()
+
+    def open_memory(self):
+        """打开长期记忆管理窗口。"""
+        from UI.memory_view import MemoryWindow
+
+        if self._memory_window is None:
+            self._memory_window = MemoryWindow(self.set, self)
+        self._memory_window.load()
+        self._memory_window.move_center()
+        self._memory_window.show()
+        self._memory_window.raise_()
 
     def open_layout_editor(self):
         """打开独立的大窗口页面布局编辑窗口。"""

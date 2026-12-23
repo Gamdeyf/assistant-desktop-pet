@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.3.2
+# Assistant 桌宠 V0.4.0
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -16,7 +16,9 @@
 - OpenAI 兼容接口；默认使用本机 Ollama
 - 本地模型可配合云端模型，需要时向云端求助
 - 工具注册与调用（时间、文件读写、查找文件、询问用户等）
-- 用户/Agent 长期记忆（SQLite + Ollama embedding）
+- 用户/Agent 长期记忆（SQLite + Ollama embedding），带记忆管理窗口（查看/删除）
+- 细致的设置项：窗口模式与宽度范围、走动行为、气泡停留与外观、历史压缩、工具轮数、Ollama 模型驻留时间
+- 设置窗口左侧快捷导航（滚动跟随高亮）、控件防滚轮误触、关闭即自动保存
 
 ## 环境
 
@@ -104,7 +106,7 @@ dist\Assistant\data\
 powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 ```
 
-快捷方式名称：`Assistant V0.3.lnk`，指向 `dist\Assistant\Assistant.exe`。
+快捷方式名称：`Assistant V0.4.lnk`，通过 `scripts\run_hidden.vbs` 以源码版启动（无控制台窗口）。
 
 ## 开机自启动
 
@@ -112,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\add_startup.ps1
 ```
 
-脚本会在当前用户的启动目录创建 `Assistant V0.3.lnk`，登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
+脚本会在当前用户的启动目录创建 `Assistant V0.4.lnk`（源码版），登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
 
 ## 目录结构
 
@@ -152,9 +154,12 @@ Assistant/
 - `rag_model`：Embedding 模型配置
 - `enable_user_memory`：是否启用用户长期记忆
 - `stream`：是否流式输出
-- `window`：窗口位置比例和大小
+- `window`：窗口位置比例、大小和模式（`small`/`medium`/`large`）
 - `window_layer`：`top` / `bottom` / `normal`
 - `reasoning_effort`：思考强度
+- `pet`：走动开关/速度、状态切换间隔与权重
+- `bubble`：气泡停留秒数、背景/边框颜色、透明度、字号
+- `chat`：历史压缩触发与保留条数、工具调用轮数上限、Ollama `keep_alive` 驻留时间
 
 设置窗口会自动保存配置。
 
@@ -174,7 +179,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.3.2`
+- 当前版本：`V0.4.0`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -187,6 +192,19 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.4.0
+
+- 窗口模式显式化（小/中/大），设置宽度滑块按模式给出合理范围，模式阈值与尺寸规则统一收进 `Elf`
+- 新增桌宠行为设置：随机走动开关、速度、状态切换间隔与待机/睡觉/走动权重
+- 新增回复气泡设置：流式/普通停留时长、背景与边框颜色、不透明度、字号
+- 新增智能体设置：历史压缩触发与保留条数、工具调用轮数上限、Ollama 模型驻留时间（`keep_alive` 透传）
+- 新增长期记忆管理窗口：按范围查看、删除单条、清空范围
+- 工具参数说明从 `run()` docstring 的 `Args:` 段自动生成并写入 JSON Schema
+- 设置窗口左侧改为分区快捷导航，高亮跟随滚动；关闭设置窗口自动保存（去掉保存按钮）
+- 下拉框、滑块、数值框不再响应滚轮，防止滚动时误改
+- 皮肤流水线脚本归入 `src/python/skin_tools/`，新增无控制台启动脚本 `scripts/run_hidden.vbs`
+- 快捷方式与开机自启切换到源码版入口；配置缺键自动回退默认值，不再阻断启动
 
 ### V0.3.2
 

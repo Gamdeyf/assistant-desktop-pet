@@ -152,12 +152,22 @@ class ContextManager():
         """追加一条对话并立即落盘;历史过长时自动总结并更新记忆。"""
         self.history.append({"role": role, "content": content})
         self.save_history()
-        if len(self.history) > 20:
+        try:
+            trigger = int(Config().chat.get("summary_trigger", 20))
+        except (TypeError, ValueError):
+            trigger = 20
+        if len(self.history) > max(4, trigger):
             self.summery_history()
             self.memory_add()
 
-    def summery_history(self, keep_recent: int = 6):
-        """把较早的历史压缩成摘要,保留最近若干条原文。"""
+    def summery_history(self, keep_recent: int | None = None):
+        """把较早的历史压缩成摘要,保留最近若干条原文(条数来自配置)。"""
+        if keep_recent is None:
+            try:
+                keep_recent = int(Config().chat.get("history_keep", 6))
+            except (TypeError, ValueError):
+                keep_recent = 6
+        keep_recent = max(2, keep_recent)
         if len(self.history) <= keep_recent:
             return
 

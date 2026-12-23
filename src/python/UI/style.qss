@@ -20,8 +20,11 @@ QWidget#settingPanel {
     border-radius: 12px;
 }
 
-/* 历史消息窗口 */
+/* 历史/记忆窗口 */
 QWidget#historyWindow {
+    background-color: #1e1e2e;
+}
+QWidget#memoryWindow {
     background-color: #1e1e2e;
 }
 
@@ -41,6 +44,35 @@ QPushButton#closeBtn:hover {
 }
 QPushButton#closeBtn:pressed {
     background: rgba(220, 50, 50, 230);
+}
+
+/* ---------- 设置窗口左侧导航 ---------- */
+QPushButton[kind="navBtn"] {
+    background: transparent;
+    color: #9aa0b0;
+    border: none;
+    border-left: 3px solid transparent;
+    border-radius: 0 6px 6px 0;
+    padding: 8px 14px;
+    text-align: left;
+    font-weight: normal;
+}
+QPushButton[kind="navBtn"]:hover {
+    background: rgba(137, 180, 250, 35);
+    color: #dfe3ee;
+}
+QPushButton[kind="navBtn"]:checked {
+    background: rgba(137, 180, 250, 60);
+    color: #ffffff;
+    border-left: 3px solid #89b4fa;
+    font-weight: bold;
+}
+
+/* ---------- 分区标题 ---------- */
+QLabel[kind="sectionHead"] {
+    color: #89b4fa;
+    font-size: 15px;
+    font-weight: bold;
 }
 
 /* ---------- 滚动区域透明 ---------- */
@@ -78,20 +110,23 @@ QLineEdit:disabled {
 QPushButton {
     background-color: rgba(137, 180, 250, 220);
     color: #1e1e2e;
-    border: none;
+    border: 1px solid rgba(205, 225, 255, 190);
     border-radius: 5px;
     padding: 8px 18px;
     font-weight: bold;
 }
 QPushButton:hover {
     background-color: #a6c8ff;
+    border-color: #d0e4ff;
 }
 QPushButton:pressed {
     background-color: #6a9fe8;
+    border-color: #89b4fa;
 }
 QPushButton:disabled {
     background-color: #45475a;
     color: #888;
+    border-color: rgba(255, 255, 255, 30);
 }
 
 /* ---------- 回复区 ---------- */
@@ -163,6 +198,86 @@ QSlider::handle:horizontal {
     width: 16px;
     margin: -5px 0;
     border-radius: 8px;
+}
+QSlider::handle:horizontal:hover {
+    background: #a6c8ff;
+}
+
+/* ---------- 数值微调框(无滚轮版) ---------- */
+/* 右侧上下按钮不画箭头:悬停/按下高亮,点右上加、右下减 */
+QDoubleSpinBox, QSpinBox {
+    background-color: rgba(40, 40, 40, 160);
+    color: #e6e6e6;
+    border: 1px solid rgba(255, 255, 255, 40);
+    border-radius: 5px;
+    padding: 4px 22px 4px 8px;
+    selection-background-color: #89b4fa;
+    selection-color: #1e1e2e;
+}
+QDoubleSpinBox:hover, QSpinBox:hover {
+    border-color: #89b4fa;
+}
+QDoubleSpinBox:focus, QSpinBox:focus {
+    border: 1px solid #89b4fa;
+}
+QDoubleSpinBox::up-button, QSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 18px;
+    border-left: 1px solid rgba(255, 255, 255, 30);
+    border-bottom: 1px solid rgba(255, 255, 255, 20);
+    border-top-right-radius: 4px;
+    background: rgba(60, 60, 76, 160);
+}
+QDoubleSpinBox::down-button, QSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 18px;
+    border-left: 1px solid rgba(255, 255, 255, 30);
+    border-top: 1px solid rgba(255, 255, 255, 20);
+    border-bottom-right-radius: 4px;
+    background: rgba(60, 60, 76, 160);
+}
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+    background: rgba(137, 180, 250, 130);
+}
+QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed,
+QSpinBox::up-button:pressed, QSpinBox::down-button:pressed {
+    background: #6a9fe8;
+}
+QDoubleSpinBox:disabled, QSpinBox:disabled {
+    background-color: rgba(40, 40, 45, 160);
+    color: #777;
+}
+
+/* ---------- 颜色选择按钮 ---------- */
+/* 色块背景由 ColorButton 内联样式负责,这里统一形状与内边距 */
+QPushButton[kind="colorBtn"] {
+    padding: 0 10px;
+    border-radius: 5px;
+    font-weight: bold;
+}
+
+/* ---------- 记忆列表 ---------- */
+QListWidget {
+    background-color: rgba(40, 40, 40, 160);
+    border: 1px solid rgba(255, 255, 255, 40);
+    border-radius: 5px;
+    padding: 4px;
+    color: #e6e6e6;
+}
+QListWidget::item {
+    border-radius: 4px;
+    padding: 6px 8px;
+    color: #e6e6e6;
+}
+QListWidget::item:hover {
+    background: rgba(137, 180, 250, 50);
+}
+QListWidget::item:selected {
+    background: #3f5b8e;
+    color: #ffffff;
 }
 
 /* ---------- 滚动条 ---------- */

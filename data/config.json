@@ -24,9 +24,9 @@
     },
     "stream": true,
     "window": {
-        "x_ratio": 0.9853593611357586,
-        "y_ratio": 0.8772635814889336,
-        "size": 306,
+        "x_ratio": 0.9858333333333333,
+        "y_ratio": 0.9594594594594594,
+        "size": 400,
         "large_layout": {
             "pet": [
                 0.11190476190476191,
@@ -46,7 +46,8 @@
                 0.6009501187648456,
                 0.2992831541218638
             ]
-        }
+        },
+        "mode": "large"
     },
     "window_layer": "normal",
     "reasoning_effort": "none",
@@ -54,5 +55,28 @@
         "thinking": {
             "type": "enabled"
         }
+    },
+    "pet": {
+        "walk_enabled": true,
+        "walk_speed": 2,
+        "status_interval": 3,
+        "idle_weight": 3,
+        "sleep_weight": 5,
+        "walk_weight": 2
+    },
+    "bubble": {
+        "stream_hide_s": 10,
+        "reply_hide_s": 30,
+        "font_size": 0,
+        "bg_color": "#1c1c2a",
+        "bg_alpha": 235,
+        "border_color": "#89b4fa",
+        "border_alpha": 200
+    },
+    "chat": {
+        "summary_trigger": 20,
+        "history_keep": 6,
+        "max_tool_rounds": 8,
+        "keep_alive": ""
     }
 }

@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from Modules.Stream import Config, Module
+from Services.elf import Elf
+from UI.nowheel import NoWheelDoubleSpinBox
 from UI.style import load_style
 
 module = Module("LayoutEditor")
@@ -372,15 +374,10 @@ class LayoutEditor(QWidget):
         load_style(self)
 
     def _reference_size(self) -> tuple:
-        """按当前窗口大小计算参考尺寸(与 Elf.get_height 的规则一致)。"""
+        """按当前模式与宽度计算参考尺寸(复用 Elf 的规则)。"""
         width = int(self.set.window.get("size", 200))
-        if width < 100:
-            height = int(1.35 * width)
-        elif width < 300:
-            height = int(width * 1.325 + 2.5)
-        else:
-            height = width + 100
-        return max(1, width), max(1, height)
+        mode = self.set.window.get("mode") or Elf.infer_mode(width)
+        return max(1, width), max(1, Elf.height_for(mode, width))
 
     def _sprite_ratio(self) -> float:
         """读取桌宠首帧的宽高比;读不到时按 1:1 处理。"""
@@ -401,7 +398,7 @@ class LayoutEditor(QWidget):
 
     @staticmethod
     def _make_spin(minimum: float, maximum: float, suffix: str) -> QDoubleSpinBox:
-        spin = QDoubleSpinBox()
+        spin = NoWheelDoubleSpinBox()
         spin.setRange(minimum, maximum)
         spin.setDecimals(0)
         spin.setSingleStep(1)
