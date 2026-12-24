@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.4.0
+# Assistant 桌宠 V0.5.0
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -17,6 +17,7 @@
 - 本地模型可配合云端模型，需要时向云端求助
 - 工具注册与调用（时间、文件读写、查找文件、询问用户等）
 - 用户/Agent 长期记忆（SQLite + Ollama embedding），带记忆管理窗口（查看/删除）
+- 皮肤系统：自动扫描 `data/sprites/pet_idle[_键]` 目录，设置中可视化切换；支持从已安装的游戏目录扫描 `skinpack`，一键提取 Spine 骨骼并离屏渲染成帧序列导入
 - 细致的设置项：窗口模式与宽度范围、走动行为、气泡停留与外观、历史压缩、工具轮数、Ollama 模型驻留时间
 - 设置窗口左侧快捷导航（滚动跟随高亮）、控件防滚轮误触、关闭即自动保存
 
@@ -106,7 +107,7 @@ dist\Assistant\data\
 powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 ```
 
-快捷方式名称：`Assistant V0.4.lnk`，通过 `scripts\run_hidden.vbs` 以源码版启动（无控制台窗口）。
+快捷方式名称：`Assistant V0.5.lnk`，通过 `scripts\run_hidden.vbs` 以源码版启动（无控制台窗口）。
 
 ## 开机自启动
 
@@ -114,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\add_startup.ps1
 ```
 
-脚本会在当前用户的启动目录创建 `Assistant V0.4.lnk`（源码版），登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
+脚本会在当前用户的启动目录创建 `Assistant V0.5.lnk`（源码版），登录 Windows 后自动启动。删除该快捷方式即可取消自启动。
 
 ## 目录结构
 
@@ -136,7 +137,7 @@ Assistant/
 │  ├─ Services/               # Agent、上下文、RAG、桌宠状态
 │  ├─ Tools/                  # 可注册工具
 │  ├─ UI/                     # 桌宠、设置、托盘、样式
-│  └─ skin_tools/             # 皮肤流水线(录制/抠图/对齐/导出)
+│  └─ skin_tools/             # 皮肤流水线(对齐/去重/导出序列帧)
 ├─ data/
 │  ├─ config.json             # 用户配置
 │  ├─ tools_instruction.txt
@@ -179,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.4.0`
+- 当前版本：`V0.5.0`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -192,6 +193,16 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.5.0
+
+- 新增皮肤系统：`SpriteSkin` 类封装帧目录/元数据/镜像缓存，自动扫描 `data/sprites/pet_idle[_键]`
+- 设置内皮肤切换（下拉 + 首帧缩略图预览 + 打开皮肤目录 + 移除皮肤）
+- 新增"从游戏导入皮肤"：扫描游戏目录 skinpack 包 → 提取 Spine 3.8 骨骼/图集/贴图 → 子进程离屏渲染 idle/walk 帧序列
+- 朝向跟随皮肤原生朝向（meta `facing`），修复非左向皮肤走路不转身问题
+- 新增内置皮肤素材：逻各斯「栖玄羽」
+- 新增 `scripts/ab_extract.py` / `scripts/spine_render.py` 工具壳，核心逻辑在 `Services/ark_bundle.py` / `Services/spine_render.py`
+- 删除废弃的录屏/抠图管线脚本，新增依赖 UnityPy、lz4
 
 ### V0.4.0
 

@@ -43,9 +43,10 @@ def smoke_test() -> int:
     Stream.init()
     app = QApplication([])
     window = FloatingWindow(Elf(), Agent())
+    skin = window._skin
     result = (
-        f"frames={len(window._sprite_paths)};"
-        f"fps={window._sprite_fps};"
+        f"frames={len(skin.frames(window._anim_name)) if skin else 0};"
+        f"fps={skin.fps if skin else 0};"
         f"cache={len(window._sprite_cache)}"
     )
     Path(tempfile.gettempdir(), "assistant_smoke_test.txt").write_text(
@@ -59,5 +60,11 @@ def smoke_test() -> int:
 if __name__ == "__main__":
     if "--smoke-test" in sys.argv:
         raise SystemExit(smoke_test())
+    if "--render-child" in sys.argv:
+        # 皮肤导入的子进程渲染模式:QWebEngine 必须在独立进程主线程运行
+        sys.argv = [sys.argv[0]] + sys.argv[sys.argv.index("--render-child") + 1:]
+        from Services.spine_render import main as render_main
+        render_main()
+        raise SystemExit(0)
     module.log_write("启动主程序")
     app_main()

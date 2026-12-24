@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from Modules.ManualError import AssistantError
 from Modules.Stream import Config, Module
 from Services.service import Elf, Status
+from Services.skin import discover_skins
 from Modules.Stdio import stdio
 from UI.base_window import DraggableWindow
 from UI.layout_editor import merged_layout
@@ -237,36 +238,27 @@ class FloatingWindow(DraggableWindow):
 
         self.input_box.returnPressed.connect(self.on_send)
 
-        # 桌宠透明序列帧:待机和行走各一套，左向在缓存阶段水平镜像。
-        root = Path(self.config.data_path)
-        sprite_root = root / "sprites"
-        self._sprite_sets = {
-            "idle": sprite_root / "pet_idle_boc4",
-            "walk": sprite_root / "pet_walk_boc4",
-        }
-        if not any(self._sprite_sets["idle"].glob("frame_*.png")):
-            self._sprite_sets["idle"] = sprite_root / "pet_idle"
+        # 桌宠皮肤:目录自动扫描,帧缓存由 SpriteSkin 按 动作×朝向×尺寸 管理
+        self._skins = discover_skins(self.config.data_path)
+        self._skin = None
         self._anim_name = "idle"
         self._facing = "right"
-        self._sprite_paths = sorted(self._sprite_sets["idle"].glob("frame_*.png"))
-        self._sprite_fps = self._read_sprite_fps(self._sprite_sets["idle"])
-        self._update_pet_ratio()
         self._sprite_cache = []
-        self._sprite_cache_size = None
-        self._sprite_caches = {}
         self._sprite_index = 0
-        module.log_write(
-            f"初始化桌宠 动作={self._anim_name} 帧={len(self._sprite_paths)} 朝向={self._facing}"
-        )
+        self._pet_ratio = 1.0
+        skin = None
+        if isinstance(self.config.pet, dict):
+            skin = self.config.pet.get("skin")
+        self.set_skin(skin)
 
         load_style(self)
         self._apply_layout()
 
         self._sprite_timer = QTimer(self)
         self._sprite_timer.timeout.connect(self._next_sprite)
-        if self._sprite_paths:
-            self._sprite_timer.start(max(10, round(1000 / self._sprite_fps)))
-            # 空闲时预热四个动作缓存，避免第一次切换时卡顿。
+        if self._skin and self._skin.frames("idle"):
+            self._sprite_timer.start(max(10, round(1000 / self._skin.fps)))
+            # 空闲时预热四个组合缓存,避免第一次切换时卡顿。
             QTimer.singleShot(150, self._prewarm_sprite_cache)
 
         # 桌宠随机走动
@@ -364,16 +356,8 @@ class FloatingWindow(DraggableWindow):
                 rects["pet"].center() - rects["display"].topLeft()
             )
 
-        if hasattr(self, "_sprite_paths"):
+        if hasattr(self, "_skin"):
             self._update_pet()
-
-    def _update_pet_ratio(self):
-        """读取首帧尺寸,作为人物固定的长宽比(宽 / 高)。"""
-        self._pet_ratio = 1.0
-        if self._sprite_paths:
-            image = QImage(str(self._sprite_paths[0]))
-            if not image.isNull() and image.height():
-                self._pet_ratio = image.width() / image.height()
 
     def _fit_pet_rect(self, rect: QRect, w: int, h: int) -> QRect:
         """把人物区域调整到固定长宽比,保持可见大小与中心不变。"""
@@ -407,77 +391,43 @@ class FloatingWindow(DraggableWindow):
         return rects
 
     def _update_pet(self):
-        """按桌宠区域大小重绘。"""
+        """按桌宠区域大小重绘,帧由当前皮肤实例提供。"""
         w = max(20, self.pet_label.width())
         h = max(20, self.pet_label.height())
 
-        if self._sprite_paths:
-            self._build_sprite_cache(w, h)
+        if self._skin and self._skin.frames(self._anim_name):
+            self._sprite_cache = self._skin.pixmaps(self._anim_name, self._facing, w, h)
             if self._sprite_cache:
                 self._sprite_index %= len(self._sprite_cache)
                 self.pet_label.setPixmap(self._sprite_cache[self._sprite_index])
                 return
         self.pet_label.setPixmap(self._draw_pet(w, h))
 
-    @staticmethod
-    def _read_sprite_fps(sprite_dir: Path) -> float:
-        """读取序列帧目录的帧率，缺省使用 30 FPS。"""
-        meta_path = sprite_dir / "meta.json"
-        if meta_path.exists():
-            try:
-                return float(json.loads(meta_path.read_text(encoding="utf-8"))["fps"])
-            except Exception:
-                pass
-        return 30.0
-
-    def _compose_sprite_cache(self, paths, w: int, h: int, facing: str):
-        """生成一组缩放/镜像后的帧，供缓存复用。"""
-        cache = []
-        for path in paths:
-            pix = QPixmap(str(path))
-            if pix.isNull():
-                continue
-            pix = pix.scaled(
-                w,
-                h,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            # 模型原图朝左，所以右向使用水平镜像。
-            if facing == "right":
-                pix = QPixmap.fromImage(pix.toImage().mirrored(True, False))
-            cache.append(pix)
-        return cache
-
-    def _build_sprite_cache(self, w: int, h: int):
-        """按当前尺寸、动作和朝向取缓存，避免切换时重复缩放。"""
-        key = (w, h, self._anim_name, self._facing)
-        if self._sprite_cache_size == key:
-            return
-        cache = self._sprite_caches.get(key)
-        if cache is None:
-            cache = self._compose_sprite_cache(
-                self._sprite_paths, w, h, self._facing
-            )
-            self._sprite_caches[key] = cache
-        self._sprite_cache_size = key
-        self._sprite_cache = cache
+    def set_skin(self, key) -> bool:
+        """切换到指定皮肤(SpriteSkin);未知键回退 boc4/首个皮肤。"""
+        if not self._skins:
+            self._skin = None
+            return False
+        skin = self._skins.get(key)
+        if skin is None:
+            skin = self._skins.get("boc4") or next(iter(self._skins.values()))
+        self._skin = skin
+        self._pet_ratio = skin.ratio
+        self._sprite_index = 0
+        self._sprite_cache = []
+        if hasattr(self, "_sprite_timer") and self._sprite_timer.isActive():
+            interval = max(10, round(1000 / skin.fps))
+            if self._sprite_timer.interval() != interval:
+                self._sprite_timer.setInterval(interval)
+        if hasattr(self, "pet_label"):
+            self._update_pet()
+        module.log_write(f"切换皮肤 {skin}")
+        return True
 
     def _prewarm_sprite_cache(self):
-        """窗口显示后预热待机/行走、左右四个方向的帧缓存。"""
-        if not self._sprite_paths or not self.pet_label:
-            return
-        w, h = self.pet_label.width(), self.pet_label.height()
-        for anim_name, sprite_dir in self._sprite_sets.items():
-            paths = sorted(sprite_dir.glob("frame_*.png"))
-            if not paths:
-                continue
-            for facing in ("left", "right"):
-                key = (w, h, anim_name, facing)
-                if key not in self._sprite_caches:
-                    self._sprite_caches[key] = self._compose_sprite_cache(
-                        paths, w, h, facing
-                    )
+        """窗口显示后预热当前皮肤的动作×朝向缓存。"""
+        if self._skin and self.pet_label:
+            self._skin.prewarm(self.pet_label.width(), self.pet_label.height())
 
     def _next_sprite(self):
         if not self._sprite_cache or not self.isVisible():
@@ -486,36 +436,24 @@ class FloatingWindow(DraggableWindow):
         self.pet_label.setPixmap(self._sprite_cache[self._sprite_index])
 
     def _set_anim(self, name: str):
-        """切换待机/走路动作，并按新动作的帧率刷新缓存。"""
-        if name == self._anim_name:
+        """切换待机/走路动作;帧与缓存由皮肤实例按动作名提供。"""
+        if name == self._anim_name or not self._skin:
             return
-        sprite_dir = self._sprite_sets.get(name)
-        if sprite_dir is None:
+        if not self._skin.frames(name):
             return
-        paths = sorted(sprite_dir.glob("frame_*.png"))
-        if not paths:
-            return
-
         self._anim_name = name
-        self._sprite_paths = paths
-        self._sprite_fps = self._read_sprite_fps(sprite_dir)
-        self._update_pet_ratio()
         self._sprite_index = 0
-        self._sprite_cache = []
-        self._sprite_cache_size = None
         if hasattr(self, "_sprite_timer"):
-            interval = max(10, round(1000 / self._sprite_fps))
+            interval = max(10, round(1000 / self._skin.fps))
             if self._sprite_timer.interval() != interval:
                 self._sprite_timer.setInterval(interval)
         self._update_pet()
 
     def _set_facing(self, direction: str):
-        """切换左右朝向；左向在缓存阶段镜像，不额外保存帧文件。"""
+        """切换左右朝向;与皮肤原生朝向不同时由缓存阶段镜像,不额外保存帧文件。"""
         if direction not in ("left", "right") or direction == self._facing:
             return
         self._facing = direction
-        self._sprite_cache = []
-        self._sprite_cache_size = None
         self._update_pet()
 
     def _draw_pet(self, w: int, h: int) -> QPixmap:
@@ -735,13 +673,18 @@ class FloatingWindow(DraggableWindow):
             self.show()
 
     def refresh(self):
-        """设置保存后刷新名字、尺寸、布局、层级和气泡样式。"""
+        """设置保存后刷新名字、尺寸、布局、层级、皮肤和气泡样式。"""
         self.setWindowTitle(self.elf.name)
         self.setFixedSize(*self.elf.size)
         self._apply_layout()
         self._apply_window_layer()
         self._status_timer.setInterval(self._status_interval_ms())
         self.display.apply_config()
+        skin = None
+        if isinstance(self.config.pet, dict):
+            skin = self.config.pet.get("skin")
+        if skin and (self._skin is None or skin != self._skin.key):
+            self.set_skin(skin)
         if self.isVisible():
             self.show()
 

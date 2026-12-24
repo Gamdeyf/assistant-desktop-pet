@@ -10,5 +10,9 @@ Pillow==13.0.0
 scipy==1.17.1
 scikit-image==0.26.0
 
+# 皮肤导入(解析游戏包 / 渲染 Spine)
+UnityPy
+lz4
+
 # 打包
 pyinstaller==6.22.3

@@ -7,8 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from Modules.ManualError import ConfigError
 from Modules.Stream import Config, Module
 from Services.elf import Elf
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QPoint, QProcess, QThread, QTimer, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
@@ -58,6 +58,24 @@ class ColorButton(QPushButton):
             f"background: {self.color}; color: {text_color};"
             " border: 1px solid rgba(255, 255, 255, 140);"
         )
+
+
+class ListWorker(QThread):
+    """后台执行扫描/解析任务,避免冻结设置界面。"""
+
+    result = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, fn, *args):
+        super().__init__()
+        self.fn = fn
+        self.args = args
+
+    def run(self):
+        try:
+            self.result.emit(self.fn(*self.args))
+        except Exception as e:
+            self.error.emit(str(e))
 
 
 class ModelSection(QWidget):
@@ -357,6 +375,76 @@ class SettingWindow(QWidget):
         behavior.addWidget(self.walk_spin, 1, 3)
         layout.addLayout(behavior)
 
+        # 皮肤选择:自动扫描 sprites 目录,丢新皮肤目录进去即可出现在这里
+        from Services.skin import discover_skins
+
+        self._skins = discover_skins(self.set.data_path)
+        layout.addWidget(QLabel("桌宠皮肤："))
+        skin_row = QHBoxLayout()
+        self.skin_combo = NoWheelComboBox()
+        for key, skin in self._skins.items():
+            text = f"{skin.name} ({key})" if skin.name != key else key
+            self.skin_combo.addItem(text, key)
+        cur = pet.get("skin") or ""
+        if cur not in self._skins:
+            cur = "boc4" if "boc4" in self._skins else next(iter(self._skins), "")
+        idx = self.skin_combo.findData(cur)
+        self.skin_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.skin_combo.currentIndexChanged.connect(self._update_skin_preview)
+        skin_row.addWidget(self.skin_combo, 1)
+        self.skin_open_btn = QPushButton("打开皮肤目录")
+        self.skin_open_btn.clicked.connect(self.open_sprite_dir)
+        skin_row.addWidget(self.skin_open_btn)
+        self.skin_remove_btn = QPushButton("移除当前皮肤")
+        self.skin_remove_btn.setToolTip("删除该皮肤的帧文件目录(game_assets 中的源资产保留)")
+        self.skin_remove_btn.clicked.connect(self.remove_current_skin)
+        skin_row.addWidget(self.skin_remove_btn)
+        layout.addLayout(skin_row)
+
+        self.skin_preview = QLabel()
+        self.skin_preview.setFixedSize(96, 96)
+        self.skin_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.skin_preview, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._update_skin_preview()
+
+        # 从游戏目录导入皮肤:扫描 → 选角色包 → 选皮肤 → 子进程渲染帧序列
+        layout.addWidget(QLabel("从游戏导入："))
+        imp_row = QHBoxLayout()
+        self.game_dir_line = QLineEdit(str(pet.get("game_dir", "")))
+        self.game_dir_line.setPlaceholderText("游戏安装目录,如 D:\\Program Files\\Arknights bilibili")
+        imp_row.addWidget(self.game_dir_line, 1)
+        self.game_browse_btn = QPushButton("浏览")
+        self.game_browse_btn.clicked.connect(self._choose_game_dir)
+        imp_row.addWidget(self.game_browse_btn)
+        self.game_scan_btn = QPushButton("扫描")
+        self.game_scan_btn.clicked.connect(self.scan_game)
+        imp_row.addWidget(self.game_scan_btn)
+        layout.addLayout(imp_row)
+
+        self.char_combo = NoWheelComboBox()
+        self.char_combo.setToolTip("游戏里已下载皮肤包的角色")
+        self.char_combo.currentIndexChanged.connect(self._on_char_selected)
+        layout.addWidget(self.char_combo)
+
+        slot_row = QHBoxLayout()
+        self.skin_slot_combo = NoWheelComboBox()
+        self.skin_slot_combo.setToolTip("该角色包内的皮肤(局内动画骨骼)")
+        slot_row.addWidget(self.skin_slot_combo, 1)
+        self.skin_import_btn = QPushButton("导入并渲染")
+        self.skin_import_btn.clicked.connect(self.import_skin)
+        slot_row.addWidget(self.skin_import_btn)
+        layout.addLayout(slot_row)
+
+        self.skin_status = QLabel("")
+        self.skin_status.setStyleSheet("color: #888888;")
+        layout.addWidget(self.skin_status)
+
+        self._scan_worker = None
+        self._parse_worker = None
+        self._skinpacks = {}      # 包名 -> ab 路径
+        self._group_cache = {}    # 当前包的皮肤资产
+        self._proc = None
+
         # 回复气泡外观
         self._section(layout, "回复气泡")
 
@@ -491,6 +579,250 @@ class SettingWindow(QWidget):
 
         load_style(self)
 
+    def _update_skin_preview(self):
+        """显示当前皮肤待机序列第一帧的缩略图。"""
+        skin = self._skins.get(self.skin_combo.currentData())
+        frames = skin.frames("idle") if skin else []
+        pix = QPixmap(str(frames[0])) if frames else QPixmap()
+        if pix.isNull():
+            self.skin_preview.setText("无预览")
+            return
+        self.skin_preview.setPixmap(
+            pix.scaled(
+                96, 96,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        )
+
+    def open_sprite_dir(self):
+        """在资源管理器中打开皮肤目录,方便投放新皮肤。"""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        path = os.path.join(self.set.data_path, "sprites")
+        os.makedirs(path, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    # ---------------- 从游戏导入皮肤 ----------------
+    def remove_current_skin(self):
+        """移除下拉框选中的皮肤:删除其 idle/walk 帧目录,保留 game_assets 源资产。"""
+        import shutil
+        from pathlib import Path
+
+        from Services.skin import discover_skins
+
+        key = self.skin_combo.currentData()
+        skin = self._skins.get(key)
+        if skin is None:
+            return
+        if len(self._skins) <= 1:
+            self.skin_status.setText("至少需要保留一套皮肤,不能移除")
+            return
+        dirs = sorted({Path(skin.dirs["idle"]), Path(skin.dirs["walk"])})
+        names = "\n".join(str(d) for d in dirs)
+        answer = QMessageBox.question(
+            self, "移除皮肤",
+            f"将删除皮肤 [{skin.name}] 的帧目录:\n{names}\n\n"
+            "(game_assets 中提取的骨骼与贴图会保留,可随时重新渲染)\n确认移除?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        for d in dirs:
+            shutil.rmtree(d, ignore_errors=True)
+        # 正在使用的皮肤被移除时,把下拉框同步到回退皮肤(boc4/首个可用)
+        self._refresh_skin_combo()
+        current = str(self.set.pet.get("skin") or "") if isinstance(self.set.pet, dict) else ""
+        if current == key:
+            fallback = "boc4" if "boc4" in self._skins else next(iter(self._skins), "")
+            idx = self.skin_combo.findData(fallback)
+            if idx >= 0:
+                self.skin_combo.setCurrentIndex(idx)
+        self.save_settings()
+        self.skin_status.setText(f"已移除皮肤 {key}")
+        module.log_write(f"移除皮肤 {key}")
+
+    def _choose_game_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "选择游戏目录", self.game_dir_line.text() or "./")
+        if d:
+            self.game_dir_line.setText(d)
+
+    def scan_game(self):
+        """后台扫描游戏目录下的 skinpack 角色包。"""
+        d = self.game_dir_line.text().strip()
+        if not d or not os.path.isdir(d):
+            self.skin_status.setText("目录不存在,请先填写游戏安装目录")
+            return
+        try:
+            from Services.ark_bundle import find_skinpack_files
+        except ImportError as e:
+            self.skin_status.setText(f"缺少依赖: {e}")
+            return
+        self.game_scan_btn.setEnabled(False)
+        self.skin_status.setText("正在扫描游戏目录…")
+        self._stop_worker("_scan_worker")
+        self._scan_worker = ListWorker(find_skinpack_files, d)
+        self._scan_worker.result.connect(self._on_scan_done)
+        self._scan_worker.error.connect(self._on_scan_error)
+        self._scan_worker.start()
+
+    def _on_scan_error(self, msg):
+        self.game_scan_btn.setEnabled(True)
+        self.skin_status.setText(f"扫描失败: {msg}")
+
+    def _on_scan_done(self, paths):
+        self.game_scan_btn.setEnabled(True)
+        from pathlib import Path
+
+        self._skinpacks = {Path(p).stem: str(p) for p in paths}
+        self.char_combo.blockSignals(True)
+        self.char_combo.clear()
+        for stem in sorted(self._skinpacks):
+            self.char_combo.addItem(stem, stem)
+        self.char_combo.blockSignals(False)
+        self.skin_status.setText(f"找到 {len(paths)} 个角色皮肤包")
+        if self.char_combo.count():
+            self._on_char_selected(0)
+
+    def _stop_worker(self, attr):
+        """停掉并回收仍在运行的后台线程,防止 QThread 运行中被析构。"""
+        worker = getattr(self, attr, None)
+        if worker is not None:
+            if worker.isRunning():
+                worker.requestInterruption()
+                worker.quit()
+                worker.wait(3000)
+            worker.deleteLater()
+        setattr(self, attr, None)
+
+    def _on_char_selected(self, _idx):
+        """选中角色包后,后台解析包内皮肤。"""
+        self.skin_slot_combo.clear()
+        self._group_cache = {}
+        self._stop_worker("_parse_worker")
+        stem = self.char_combo.currentData()
+        if not stem or stem not in self._skinpacks:
+            return
+        try:
+            from Services.ark_bundle import extract_spine_groups
+        except ImportError as e:
+            self.skin_status.setText(f"缺少依赖: {e}")
+            return
+        self.skin_status.setText("解析皮肤包…")
+        self._parse_worker = ListWorker(extract_spine_groups, self._skinpacks[stem])
+        self._parse_worker.result.connect(self._on_group_parsed)
+        self._parse_worker.error.connect(lambda m: self.skin_status.setText(f"解析失败: {m}"))
+        self._parse_worker.start()
+
+    def _on_group_parsed(self, groups):
+        self._group_cache = groups
+        self.skin_slot_combo.clear()
+        for stem in groups:
+            slot = stem.split("_")[-1] if "_" in stem else stem
+            self.skin_slot_combo.addItem(f"{stem}  [{slot}]", stem)
+        self.skin_status.setText(f"{self.char_combo.currentData()}: {len(groups)} 套皮肤")
+
+    def import_skin(self):
+        """把选中皮肤写出资源文件,并启动子进程渲染 idle/walk 帧序列。"""
+        from pathlib import Path
+
+        stem = self.skin_slot_combo.currentData()
+        if not stem or stem not in self._group_cache:
+            self.skin_status.setText("请先选择要导入的皮肤")
+            return
+        group = self._group_cache[stem]
+        import re
+
+        m = re.search(r"(char_\d+_[0-9a-zA-Z]+?)_", stem)
+        char_id = m.group(1) if m else stem
+
+        from Services.ark_bundle import skin_key_from_name
+
+        key = skin_key_from_name(stem) or "custom"
+        base = Path(self.set.data_path)
+        while (base / "sprites" / f"pet_idle_{key}").exists():
+            key += "x"
+
+        assets_dir = base / "game_assets" / char_id / "skins"
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        prefix = assets_dir / stem
+        try:
+            prefix.with_suffix(".skel").write_bytes(group["skel"])
+            prefix.with_suffix(".atlas").write_text(group["atlas"], encoding="utf-8")
+            for page_name, png in group["pages"].items():
+                (assets_dir / page_name).write_bytes(png)
+        except OSError as e:
+            self.skin_status.setText(f"写出资源失败: {e}")
+            return
+
+        idle_dir = base / "sprites" / f"pet_idle_{key}"
+        walk_dir = base / "sprites" / f"pet_walk_{key}"
+        root = Path(__file__).resolve().parents[3]
+        if getattr(sys, "frozen", False):
+            prog, args = sys.executable, [
+                "--render-child", str(prefix), "--auto",
+                "--out", str(idle_dir), "--walk-out", str(walk_dir),
+                "--skin", stem, "--char", char_id,
+            ]
+        else:
+            prog, args = sys.executable, [
+                str(root / "run.py"), "--render-child", str(prefix), "--auto",
+                "--out", str(idle_dir), "--walk-out", str(walk_dir),
+                "--skin", stem, "--char", char_id,
+            ]
+
+        self._proc = QProcess(self)
+        self._proc.setProgram(prog)
+        self._proc.setArguments(args)
+        self._proc.setWorkingDirectory(str(root))
+        self._proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self._proc.readyReadStandardOutput.connect(self._on_render_out)
+        self._proc.finished.connect(self._on_render_done)
+        self.skin_import_btn.setEnabled(False)
+        self.game_scan_btn.setEnabled(False)
+        self.skin_status.setText("启动渲染进程…")
+        self._proc.start(QProcess.OpenMode.WriteOnly)
+
+    def _on_render_out(self):
+        if self._proc is None:
+            return
+        text = bytes(self._proc.readAllStandardOutput()).decode("utf-8", "replace")
+        for ln in text.splitlines():
+            ln = ln.strip()
+            if ln.startswith("PROGRESS "):
+                self.skin_status.setText("渲染中 " + ln[len("PROGRESS "):])
+            elif ln.startswith("RENDER "):
+                self.skin_status.setText("渲染中 " + ln[len("RENDER "):])
+            elif ln.startswith("DONE "):
+                self.skin_status.setText("完成 " + ln[len("DONE "):])
+
+    def _on_render_done(self, code, _status):
+        self.skin_import_btn.setEnabled(True)
+        self.game_scan_btn.setEnabled(True)
+        if code == 0:
+            self.skin_status.setText("导入完成,已加入皮肤列表")
+            self._refresh_skin_combo()
+        else:
+            self.skin_status.setText(f"渲染进程退出,代码 {code}(详见 temp_skeltmp)")
+
+    def _refresh_skin_combo(self):
+        """重扫 sprites 目录并刷新皮肤下拉框,保留当前选择。"""
+        from Services.skin import discover_skins
+
+        self._skins = discover_skins(self.set.data_path)
+        cur = self.skin_combo.currentData()
+        self.skin_combo.blockSignals(True)
+        self.skin_combo.clear()
+        for key, skin in self._skins.items():
+            text = f"{skin.name} ({key})" if skin.name != key else key
+            self.skin_combo.addItem(text, key)
+        idx = self.skin_combo.findData(cur)
+        self.skin_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.skin_combo.blockSignals(False)
+        self._update_skin_preview()
+
     def _section(self, layout: QVBoxLayout, title: str) -> QLabel:
         """添加分区标题并注册为导航锚点。"""
         layout.addWidget(QLabel(""))
@@ -576,7 +908,10 @@ class SettingWindow(QWidget):
             "idle_weight": int(self.idle_spin.value()),
             "sleep_weight": int(self.sleep_spin.value()),
             "walk_weight": int(self.walk_spin.value()),
+            "game_dir": self.game_dir_line.text().strip(),
         }
+        if self._skins:
+            self.set.pet["skin"] = self.skin_combo.currentData()
         self.set.bubble = {
             "stream_hide_s": int(self.stream_hide_spin.value()),
             "reply_hide_s": int(self.reply_hide_spin.value()),
@@ -640,7 +975,16 @@ class SettingWindow(QWidget):
         self._layout_editor.raise_()
 
     def closeEvent(self, event):
-        """退出时自动保存设置。"""
+        """退出时停掉后台任务并自动保存设置。"""
+        for worker in (getattr(self, "_scan_worker", None), getattr(self, "_parse_worker", None)):
+            if worker is not None and worker.isRunning():
+                worker.requestInterruption()
+                worker.quit()
+                worker.wait(3000)
+        proc = getattr(self, "_proc", None)
+        if proc is not None and proc.state() != QProcess.ProcessState.NotRunning:
+            proc.kill()
+            proc.waitForFinished(3000)
         self.save_settings()
         event.accept()
 

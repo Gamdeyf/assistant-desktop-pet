@@ -24,9 +24,9 @@
     },
     "stream": true,
     "window": {
-        "x_ratio": 0.9858333333333333,
-        "y_ratio": 0.9594594594594594,
-        "size": 400,
+        "x_ratio": 0.9606194690265487,
+        "y_ratio": 0.67,
+        "size": 300,
         "large_layout": {
             "pet": [
                 0.11190476190476191,
@@ -62,7 +62,9 @@
         "status_interval": 3,
         "idle_weight": 3,
         "sleep_weight": 5,
-        "walk_weight": 2
+        "walk_weight": 2,
+        "game_dir": "D:/Program Files/Arknights bilibili",
+        "skin": "boc4"
     },
     "bubble": {
         "stream_hide_s": 10,

@@ -36,6 +36,7 @@ if (Test-Path -LiteralPath $OutDir) {
     --hidden-import Tools.tools `
     --hidden-import UI.setting `
     --add-data "$Root\src\python\UI\style.qss;UI" `
+    --add-data "$Root\src\python\Services\assets;Services\assets" `
     --icon $Icon `
     $Entry
 

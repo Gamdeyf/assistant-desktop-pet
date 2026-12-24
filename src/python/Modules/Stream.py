@@ -80,7 +80,7 @@ class Config():
         self.reasoning_effort: ReasoningEffort = "low"
         self.extra_body = {"thinking": {"type": "enabled"}}
 
-        # 桌宠行为:走动开关/速度、状态切换间隔与权重
+        # 桌宠行为:走动开关/速度、状态切换间隔与权重、当前皮肤
         self.pet = {
             "walk_enabled": True,
             "walk_speed": 2,          # 每 20ms 移动像素数,越小越慢
@@ -88,6 +88,7 @@ class Config():
             "idle_weight": 3,         # 待机/睡觉/走路的相对权重
             "sleep_weight": 5,
             "walk_weight": 2,
+            "skin": "boc4",           # sprites 目录下的皮肤键
         }
         # 回复气泡:停留时长与外观
         self.bubble = {

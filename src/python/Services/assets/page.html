@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="spine-webgl.js"></script></head>
+<body style="margin:0"><canvas id="c"></canvas>
+<script>
+let canvas, gl, context, assetManager, atlas, renderer, skeleton, state, skeletonData;
+let W = 0, H = 0, TWO_COLOR = false;
+window.__log = []; window.__ready = false;
+function L(m){ __log.push(m); }
+
+window.init = async function() {
+  try {
+    canvas = document.getElementById('c');
+    canvas.width = 1280; canvas.height = 960;
+    context = new spine.webgl.ManagedWebGLRenderingContext(
+      canvas, {alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true});
+    gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+    assetManager = new spine.webgl.AssetManager(context);
+    assetManager.loadTextureAtlas('page.atlas');
+    assetManager.loadBinary('skeleton.bin');
+    const t0 = performance.now();
+    while (!assetManager.isLoadingComplete()) {
+      if (assetManager.hasErrors())
+        throw new Error((assetManager.getErrors() || []).join(','));
+      if (performance.now() - t0 > 10000) throw new Error('资源加载超时');
+      await new Promise(r => setTimeout(r, 50));
+    }
+    atlas = assetManager.get('page.atlas');
+    const loader = new spine.AtlasAttachmentLoader(atlas);
+    const binary = new spine.SkeletonBinary(loader);
+    skeletonData = binary.readSkeletonData(assetManager.get('skeleton.bin'));
+    TWO_COLOR = !!skeletonData.usesTwoColorTint;
+    renderer = new spine.webgl.SceneRenderer(canvas, context, TWO_COLOR);
+    L('animations=' + skeletonData.animations.map(a => a.name).join(','));
+    window.__ready = true;
+    L('OK');
+    return true;
+  } catch (e) {
+    L('ERR ' + (e && e.message ? e.message : e));
+    return false;
+  }
+};
+
+window.setup = function(animName, fps, hideKeys, maxPixels) {
+  try {
+    skeleton = new spine.Skeleton(skeletonData);
+    for (const slot of skeleton.slots) {
+      const att = slot.getAttachment();
+      if (att && hideKeys.some(k => (att.name || '').includes(k) || (slot.data.name || '').includes(k)))
+        slot.setAttachment(null);
+    }
+    state = new spine.AnimationState(new spine.AnimationStateData(skeletonData));
+    state.setAnimation(0, animName, true);
+    // 推进若干帧让附件就位
+    for (let k = 0; k < 12; k++) {
+      state.update(1 / 30);
+      state.apply(skeleton);
+      skeleton.update(1 / 30);
+      skeleton.updateWorldTransform();
+    }
+    // 用骨骼世界坐标范围定画布
+    let bx = 1e9, by = 1e9, bX = -1e9, bY = -1e9;
+    for (const b of skeleton.bones) {
+      bx = Math.min(bx, b.worldX); bX = Math.max(bX, b.worldX);
+      by = Math.min(by, b.worldY); bY = Math.max(bY, b.worldY);
+    }
+    let bw = bX - bx, bh = bY - by;
+    if (!(bw > 1 && bh > 1)) { bx = 0; by = 0; bw = 512; bh = 512; }
+    // 画布固定尺寸,避免 WebGL 缓冲区重分配导致的渲染异常
+    W = 1280; H = 960;
+    let scale = Math.min(W * 0.9 / Math.max(1, bw), H * 0.9 / Math.max(1, bh));
+    scale = Math.min(2.0, Math.max(0.1, scale));
+    skeleton.scaleX = skeleton.scaleY = scale;
+    skeleton.x = -(bx + bX) / 2 * scale;
+    skeleton.y = -(by + bY) / 2 * scale;
+    skeleton.updateWorldTransform();
+    const a = skeletonData.findAnimation(animName);
+    window.__content = {cx: (bx + bX) / 2 * scale + skeleton.x, cy: (by + bY) / 2 * scale + skeleton.y,
+                        cw: bw * scale, ch: bh * scale};
+    L('setup w=' + W + ' h=' + H + ' dur=' + (a ? a.duration : '?') + ' tc=' + TWO_COLOR);
+    return JSON.stringify({w: W, h: H, duration: a ? a.duration : 0, sx: skeleton.x, sy: skeleton.y, sc: scale, rwx: skeleton.bones[5] ? skeleton.bones[5].worldX : 0, ydown: spine.Bone.yDown});
+  } catch (e) {
+    L('ERR setup ' + (e && e.message ? e.message : e));
+    return null;
+  }
+};
+
+// 步进 dt 秒并渲染一帧,返回 PNG dataURL(readPixels 翻转后经 2d canvas 编码)
+let c2 = null, ctx2 = null, imgData = null;
+window.stepFrame = function(dt) {
+  try {
+    state.update(dt);
+    state.apply(skeleton);
+    skeleton.update(dt);
+    skeleton.updateWorldTransform();
+    renderer.begin();
+    renderer.camera.update();
+    const glc = context.gl;
+    glc.clearColor(0, 0, 0, 0);
+    glc.clear(glc.COLOR_BUFFER_BIT);
+    renderer.drawSkeleton(skeleton, false);
+    renderer.end();
+    const px = new Uint8Array(W * H * 4);
+    glc.readPixels(0, 0, W, H, glc.RGBA, glc.UNSIGNED_BYTE, px);
+    let nz = 0;
+    for (let i = 3; i < px.length; i += 4) if (px[i]) nz++;
+    if (nz === 0) return "EMPTY";
+    if (!c2 || c2.width !== W || c2.height !== H) {
+      c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+      ctx2 = c2.getContext('2d');
+      imgData = ctx2.createImageData(W, H);
+    }
+    for (let y = 0; y < H; y++) {
+      const src = (H - 1 - y) * W * 4, dst = y * W * 4;
+      imgData.data.set(px.subarray(src, src + W * 4), dst);
+    }
+    ctx2.putImageData(imgData, 0, 0);
+    return c2.toDataURL('image/png');
+  } catch (e) {
+    return "ERR " + (e && e.message ? e.message : e);
+  }
+};
+window.drainLog = function(){ const l = __log; __log = []; return l.join(' | '); };
+</script></body></html>
