@@ -1,23 +1,25 @@
 """桌宠皮肤:Spine 渲染帧序列目录的面向对象封装。
 
-一个皮肤 = idle/walk 两个帧目录(+meta.json),负责:
+一个皮肤 = 若干动作帧目录(pet_<动作>_<键>)+ meta 约定,负责:
 - 元数据(fps、原生朝向、显示名、宽高比)
-- 帧路径列表
+- 各动作帧路径(缺失动作自动回退 idle)
 - 缩放/镜像后的 QPixmap 缓存(按 动作×朝向×尺寸)
 
-目录约定: data/sprites/pet_idle[_键] 与 pet_walk[_键],
+目录约定: data/sprites/pet_idle[_键] 必需,其余动作可选:
+    pet_walk / pet_default / pet_sleep / pet_sit / pet_special / pet_interact
 新增皮肤丢目录即可被 discover_skins 发现。
 """
 import json
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 
-module = None  # 模块级 logger 在 Stream 初始化后获取
+module = None  # 预留:与项目其它模块一致的日志入口
 
-
-ANIMS = ("idle", "walk")
+# 已知动作(桌宠实际使用 default/idle/walk/sleep,其余预留)
+ANIMS = ("idle", "walk", "default", "sleep", "sit", "special", "interact")
 
 
 def _read_meta(d: Path) -> dict:
@@ -32,12 +34,13 @@ def _read_meta(d: Path) -> dict:
 
 
 class SpriteSkin:
-    """一套桌宠皮肤,持有自己的帧缓存,可在窗口间复用。"""
+    """一套桌宠皮肤,持有各动作帧与渲染缓存,可在窗口间复用。"""
 
-    def __init__(self, key: str, idle_dir: Path, walk_dir: Path):
+    def __init__(self, key: str, dirs: dict):
         self.key = key
-        self.dirs = {"idle": idle_dir, "walk": walk_dir}
-        meta = _read_meta(idle_dir) or _read_meta(walk_dir)
+        self.dirs = dict(dirs)                      # 动作名 -> Path
+        idle = self.dirs.get("idle") or next(iter(self.dirs.values()))
+        meta = _read_meta(idle)
         try:
             self.fps = float(meta.get("fps", 30) or 30)
         except (TypeError, ValueError):
@@ -46,14 +49,25 @@ class SpriteSkin:
         self.facing = facing if facing in ("left", "right") else "left"
         self.name = str(meta.get("skin") or key)
         self.character = str(meta.get("character", ""))
-        self._paths = {a: sorted(self.dirs[a].glob("frame_*.png")) for a in ANIMS}
+        self._paths = {
+            a: sorted(d.glob("frame_*.png")) for a, d in self.dirs.items()
+        }
         self._cache: dict[tuple, list] = {}
-        self._ratio = None  # 首帧宽高比,懒加载
+        self._ratio = None
 
     # ---------------- 帧数据 ----------------
+    def has(self, anim: str) -> bool:
+        """该动作是否有独立帧目录。"""
+        return bool(self._paths.get(anim))
+
+    def available_anims(self) -> list:
+        return [a for a in ANIMS if self.has(a)]
+
     def frames(self, anim: str = "idle") -> list:
-        """指定动作的帧文件列表;缺 walk 帧时回退 idle。"""
-        return self._paths.get(anim) or self._paths["idle"]
+        """指定动作的帧文件列表;缺该动作时回退 idle。"""
+        if self._paths.get(anim):
+            return self._paths[anim]
+        return self._paths.get("idle") or []
 
     @property
     def ratio(self) -> float:
@@ -61,7 +75,10 @@ class SpriteSkin:
         if self._ratio is None:
             first = self.frames("idle")
             img = QImage(str(first[0])) if first else QImage()
-            self._ratio = img.width() / img.height() if (not img.isNull() and img.height()) else 1.0
+            self._ratio = (
+                img.width() / img.height()
+                if (not img.isNull() and img.height()) else 1.0
+            )
         return self._ratio
 
     # ---------------- 渲染缓存 ----------------
@@ -73,14 +90,14 @@ class SpriteSkin:
         cached = self._cache.get(key)
         if cached is None:
             cached = self._compose(self.frames(anim), facing, w, h)
-            if len(self._cache) > 24:  # 控制尺寸档位数,防止无限增长
+            if len(self._cache) > 32:  # 控制尺寸档位数,防止无限增长
                 self._cache.clear()
             self._cache[key] = cached
         return cached
 
     def prewarm(self, w: int, h: int):
-        """预热全部动作×朝向缓存,避免首次切换卡顿。"""
-        for anim in ANIMS:
+        """预热当前有帧的动作×朝向组合。"""
+        for anim in self.available_anims() or ["idle"]:
             for facing in ("left", "right"):
                 self.pixmaps(anim, facing, w, h)
 
@@ -104,22 +121,34 @@ class SpriteSkin:
         return out
 
     def __repr__(self):
-        return f"<SpriteSkin {self.key} idle={len(self.frames('idle'))} walk={len(self.frames('walk'))} facing={self.facing} fps={self.fps}>"
+        counts = {a: len(p) for a, p in self._paths.items()}
+        return f"<SpriteSkin {self.key} {counts} facing={self.facing} fps={self.fps}>"
+
+
+def _split_dir_name(name: str):
+    """解析帧目录名:返回 (动作, 皮肤后缀) 或 None。"""
+    m = re.fullmatch(r"pet_(idle|walk|default|sleep|sit|special|interact)(_.+)?", name)
+    if m:
+        return m.group(1), (m.group(2) or "")
+    if name == "pet_idle":
+        return "idle", ""
+    return None
 
 
 def discover_skins(data_path: str) -> dict:
-    """扫描 sprites 目录,返回 {皮肤键: SpriteSkin},walk 缺失自动回退 idle。"""
+    """扫描 sprites 目录,返回 {皮肤键: SpriteSkin}。"""
     root = Path(data_path) / "sprites"
-    skins = {}
+    collected: dict = {}
     if not root.exists():
-        return skins
-    for d in sorted(root.glob("pet_idle*")):
-        if not any(d.glob("frame_*.png")):
+        return {}
+    for d in sorted(root.glob("pet_*")):
+        if not d.is_dir() or not any(d.glob("frame_*.png")):
             continue
-        suffix = d.name[len("pet_idle"):]          # "" / "_boc4" / "_logos_sale21"
+        parsed = _split_dir_name(d.name)
+        if not parsed:
+            continue
+        anim, suffix = parsed
         key = suffix.lstrip("_") or "default"
-        walk = root / f"pet_walk{suffix}"
-        if not any(walk.glob("frame_*.png")):
-            walk = d
-        skins[key] = SpriteSkin(key, d, walk)
-    return skins
+        collected.setdefault(key, {})[anim] = d
+    # idle 目录是主皮肤(缓存/元数据来源),没有 idle 的孤立动作目录跳过
+    return {k: SpriteSkin(k, dirs) for k, dirs in collected.items() if dirs.get("idle")}

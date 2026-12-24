@@ -367,12 +367,13 @@ class SettingWindow(QWidget):
         behavior.addWidget(QLabel("待机权重："), 0, 1)
         self.idle_spin = self._spin(pet.get("idle_weight", 3), 0, 10)
         behavior.addWidget(self.idle_spin, 1, 1)
-        behavior.addWidget(QLabel("睡觉权重："), 0, 2)
-        self.sleep_spin = self._spin(pet.get("sleep_weight", 5), 0, 10)
-        behavior.addWidget(self.sleep_spin, 1, 2)
-        behavior.addWidget(QLabel("走动权重："), 0, 3)
+        behavior.addWidget(QLabel("走动权重："), 0, 2)
         self.walk_spin = self._spin(pet.get("walk_weight", 2), 0, 10)
-        behavior.addWidget(self.walk_spin, 1, 3)
+        behavior.addWidget(self.walk_spin, 1, 2)
+        behavior.addWidget(QLabel("无操作入睡(秒,0=不睡)："), 0, 3)
+        self.sleep_spin = self._spin(pet.get("sleep_after_s", 300), 0, 86400)
+        self.sleep_spin.setToolTip("拖动桌宠或对话会唤醒;鼠标悬停不算")
+        behavior.addWidget(self.sleep_spin, 1, 3)
         layout.addLayout(behavior)
 
         # 皮肤选择:自动扫描 sprites 目录,丢新皮肤目录进去即可出现在这里
@@ -619,11 +620,11 @@ class SettingWindow(QWidget):
         if len(self._skins) <= 1:
             self.skin_status.setText("至少需要保留一套皮肤,不能移除")
             return
-        dirs = sorted({Path(skin.dirs["idle"]), Path(skin.dirs["walk"])})
+        dirs = sorted(set(skin.dirs.values()))
         names = "\n".join(str(d) for d in dirs)
         answer = QMessageBox.question(
             self, "移除皮肤",
-            f"将删除皮肤 [{skin.name}] 的帧目录:\n{names}\n\n"
+            f"将删除皮肤 [{skin.name}] 的 {len(dirs)} 个帧目录:\n{names}\n\n"
             "(game_assets 中提取的骨骼与贴图会保留,可随时重新渲染)\n确认移除?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -757,21 +758,16 @@ class SettingWindow(QWidget):
             self.skin_status.setText(f"写出资源失败: {e}")
             return
 
-        idle_dir = base / "sprites" / f"pet_idle_{key}"
-        walk_dir = base / "sprites" / f"pet_walk_{key}"
         root = Path(__file__).resolve().parents[3]
+        common = [
+            "--render-child", str(prefix), "--auto", "--key", key,
+            "--roles", "idle,walk,default,sleep",
+            "--skin", stem, "--char", char_id,
+        ]
         if getattr(sys, "frozen", False):
-            prog, args = sys.executable, [
-                "--render-child", str(prefix), "--auto",
-                "--out", str(idle_dir), "--walk-out", str(walk_dir),
-                "--skin", stem, "--char", char_id,
-            ]
+            prog, args = sys.executable, common
         else:
-            prog, args = sys.executable, [
-                str(root / "run.py"), "--render-child", str(prefix), "--auto",
-                "--out", str(idle_dir), "--walk-out", str(walk_dir),
-                "--skin", stem, "--char", char_id,
-            ]
+            prog, args = sys.executable, [str(root / "run.py")] + common
 
         self._proc = QProcess(self)
         self._proc.setProgram(prog)
@@ -906,8 +902,8 @@ class SettingWindow(QWidget):
             "walk_speed": self.speed_slider.value(),
             "status_interval": int(self.interval_spin.value()),
             "idle_weight": int(self.idle_spin.value()),
-            "sleep_weight": int(self.sleep_spin.value()),
             "walk_weight": int(self.walk_spin.value()),
+            "sleep_after_s": int(self.sleep_spin.value()),
             "game_dir": self.game_dir_line.text().strip(),
         }
         if self._skins:

@@ -97,24 +97,22 @@ class Elf():
         )
 
     def _load_pet_config(self):
-        """读取桌宠行为配置:走动开关、速度、状态权重。"""
+        """读取桌宠行为配置:走动开关、速度、待机/走路权重。"""
         pet = Config().pet
         self.walk_enabled = bool(pet.get("walk_enabled", True))
         self.speed = max(1, int(pet.get("walk_speed", 2)))
         self.idle_weight = max(1, int(pet.get("idle_weight", 3)))
-        self.sleep_weight = max(1, int(pet.get("sleep_weight", 5)))
         # 关闭走动后走路权重强制为 0
         self.walk_weight = max(0, int(pet.get("walk_weight", 2))) if self.walk_enabled else 0
 
     def random_status(self):
-        """按配置的权重随机切换状态;Walking 时生成一个屏幕内的目标位置。"""
-        duration = {Status.Idle: 10, Status.Sleeping: 50, Status.Walking: 5}
+        """按配置权重随机切换待机/走路;睡眠由闲置计时控制,不随机。"""
+        duration = {Status.Idle: 10, Status.Walking: 5}
         candidates = [
             (Status.Idle, self.idle_weight),
-            (Status.Sleeping, self.sleep_weight),
             (Status.Walking, self.walk_weight),
         ]
-        candidates = [(s, w) for s, w in candidates if w > 0]
+        candidates = [(s, w) for s, w in candidates if w > 0] or [(Status.Idle, 1)]
 
         self.status = random.choices(
             [s for s, _ in candidates], weights=[w for _, w in candidates]

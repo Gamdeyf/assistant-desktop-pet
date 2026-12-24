@@ -2,7 +2,9 @@ import ctypes
 import json
 import math
 import os
+import random
 import sys
+import time
 from pathlib import Path
 
 # 支持直接从 UI 目录运行:把包根(src/python)加入 sys.path
@@ -263,9 +265,17 @@ class FloatingWindow(DraggableWindow):
 
         # 桌宠随机走动
         self.elf.location = [self.x(), self.y()]
+        self._idle_anim = "idle"
+        self._last_active = time.monotonic()
+        self._press_drag = False
         self._status_timer = QTimer(self)
-        self._status_timer.timeout.connect(self.elf.random_status)
+        self._status_timer.timeout.connect(self._on_random_status)
         self._status_timer.start(self._status_interval_ms())
+
+        # 闲置入睡计时(拖动/对话唤醒)
+        self._sleep_timer = QTimer(self)
+        self._sleep_timer.timeout.connect(self._check_sleep)
+        self._sleep_timer.start(1000)
 
         self._move_timer = QTimer(self)
         self._move_timer.timeout.connect(self._move_step)
@@ -553,24 +563,71 @@ class FloatingWindow(DraggableWindow):
     # ------------------------------------------------------------------
     # 随机走动
     # ------------------------------------------------------------------
+    def _on_random_status(self):
+        """轮询随机状态(仅活跃状态期间);进入待机时随机选一种待机动作。"""
+        if self.elf.status == Status.Sleeping:
+            return
+        self.elf.random_status()
+        if self.elf.status == Status.Idle and self._skin:
+            cands = [a for a in ("idle", "default") if self._skin.has(a)]
+            self._idle_anim = random.choice(cands) if cands else "idle"
+
+    def _sleep_after_s(self) -> int:
+        """闲置多少秒后入睡,0 表示不自动睡。"""
+        try:
+            return max(0, int(self.config.pet.get("sleep_after_s", 300)))
+        except (AttributeError, TypeError, ValueError):
+            return 300
+
+    def _check_sleep(self):
+        """闲置超过阈值时进入睡眠;鼠标悬停不算操作。"""
+        after = self._sleep_after_s()
+        if after <= 0 or self.elf.status == Status.Sleeping:
+            return
+        if time.monotonic() - self._last_active >= after:
+            self.elf.status = Status.Sleeping
+            module.log_write(f"闲置超过 {after}s,进入睡眠")
+
+    def _mark_active(self, reason: str = ""):
+        """记录一次有效交互(拖动/对话);睡眠中被唤醒回到活跃状态。"""
+        self._last_active = time.monotonic()
+        if self.elf.status != Status.Sleeping:
+            return
+        self.elf.status = Status.Idle
+        cands = [a for a in ("idle", "default") if self._skin and self._skin.has(a)]
+        self._idle_anim = random.choice(cands) if cands else "idle"
+        module.log_write(f"已唤醒({reason})")
+
+    def _current_anim(self) -> str:
+        """按角色状态解析应播放的动作,缺失帧自动回退。"""
+        skin = self._skin
+        if skin is None:
+            return "idle"
+        if self.elf.status == Status.Walking:
+            return "walk"
+        if self.elf.status == Status.Sleeping:
+            return "sleep" if skin.has("sleep") else "idle"
+        chosen = getattr(self, "_idle_anim", "idle")
+        return chosen if skin.has(chosen) else "idle"
+
     def _move_step(self):
         """Walking 时朝目标位置移动，并按水平方向切换左右动作。"""
-        # 关闭走动后直接回到待机
+        # 关闭走动后回到待机/睡眠动作(睡眠状态保持睡眠)
         if not getattr(self.elf, "walk_enabled", True):
             if self.elf.status == Status.Walking:
                 self.elf.status = Status.Idle
-            self._set_anim("idle")
+            self._set_anim(self._current_anim())
             return
 
-        # 鼠标经过悬浮窗时停下
+        # 鼠标经过悬浮窗时停下(睡觉状态保持睡觉动作)
         if self._mouse_over:
             if self.elf.status == Status.Walking:
                 self.elf.status = Status.Idle
-            self._set_anim("idle")
+            self._set_anim(self._current_anim())
             return
 
         if self.elf.status != Status.Walking:
-            self._set_anim("idle")
+            self._set_anim(self._current_anim())
             return
 
         tx, ty = self.elf.location
@@ -587,7 +644,7 @@ class FloatingWindow(DraggableWindow):
         if distance < self.elf.speed:
             self.move(tx, ty)
             self.elf.status = Status.Idle
-            self._set_anim("idle")
+            self._set_anim(self._current_anim())
             return
 
         self._set_anim("walk")
@@ -600,6 +657,7 @@ class FloatingWindow(DraggableWindow):
     # 对话
     # ------------------------------------------------------------------
     def on_send(self):
+        self._mark_active("对话")
         text = self.input_box.text().strip()
         if not text:
             return
@@ -688,8 +746,21 @@ class FloatingWindow(DraggableWindow):
         if self.isVisible():
             self.show()
 
+    def mousePressEvent(self, event):
+        """左键按下(拖动开始)记为有效交互,睡眠中会被唤醒。"""
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press_drag = True
+            self._mark_active("按下/拖动")
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if getattr(self, "_press_drag", False) and event.buttons() & Qt.MouseButton.LeftButton:
+            self._mark_active("拖动")
+        super().mouseMoveEvent(event)
+
     def mouseReleaseEvent(self, event):
         """拖动结束后保存位置比例,并同步给 Elf。"""
+        self._press_drag = False
         super().mouseReleaseEvent(event)
 
         screen = QApplication.primaryScreen().availableGeometry()

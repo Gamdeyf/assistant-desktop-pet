@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.5.0
+# Assistant 桌宠 V0.5.1
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -158,7 +158,7 @@ Assistant/
 - `window`：窗口位置比例、大小和模式（`small`/`medium`/`large`）
 - `window_layer`：`top` / `bottom` / `normal`
 - `reasoning_effort`：思考强度
-- `pet`：走动开关/速度、状态切换间隔与权重
+- `pet`：走动开关/速度、状态切换间隔与权重、无操作入睡秒数（拖动/对话唤醒，悬停不算）
 - `bubble`：气泡停留秒数、背景/边框颜色、透明度、字号
 - `chat`：历史压缩触发与保留条数、工具调用轮数上限、Ollama `keep_alive` 驻留时间
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.5.0`
+- 当前版本：`V0.5.1`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,15 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.5.1
+
+- 皮肤支持多动作：目录约定扩展为 `pet_<动作>_<键>`（default/idle/walk/sleep/sit/special/interact），缺失动作自动回退
+- 待机在 Relax/Default 动作间随机切换；新增 Sleep 动作接入睡眠状态
+- 睡眠机制改为闲置计时：无操作超过 `pet.sleep_after_s`（默认 300 秒，0 关闭）自动入睡；拖动或对话唤醒，鼠标悬停不算操作
+- 渲染器多动作统一标尺：跨动作统一缩放、锚点与裁剪框，动作切换不再跳位变尺寸；时长 0 的姿态动画渲染单帧
+- 补渲两套皮肤（boc#4、栖玄羽）的 default/sleep 帧；提取 amiya/ascln/skybx 等角色骨骼资源入库
+- 移除设置中的"睡觉权重"，改为"无操作入睡(秒)"
 
 ### V0.5.0
 
