@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.5.6
+# Assistant 桌宠 V0.5.7
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.5.6`
+- 当前版本：`V0.5.7`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,14 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.5.7
+
+- **修复对话卡死**:V0.5.6 误删 `import threading` 导致 ChatWorker 创建即抛 NameError,pythonw 无控制台静默失败——请求不发、输入框永久禁用。已恢复并给 worker 启动路径加异常保护(失败必恢复输入框+写日志)
+- 模型请求健壮性:OpenAI 客户端 `timeout`(默认 300s,可配 `chat.request_timeout`)+ 禁重试;`General.call_ollama` 与 RAG `embed` 同样加超时
+- RAG 嵌入模型改为常驻(`keep_alive=-1s`,0.40 版需带单位),避免冷加载 30s+ 拖慢对话
+- 默认模型切换 `qwen3:14b`(35GB 的 q4km 对本机 67% CPU offload 不可用);`chat.keep_alive=45m` 减少大模型重载税
+- 气泡停留时间调整:流式 40s / 非流式 60s
 
 ### V0.5.6
 

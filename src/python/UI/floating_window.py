@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -606,6 +607,11 @@ class FloatingWindow(DraggableWindow):
     # 对话(工作线程执行,主线程只做界面更新)
     # ------------------------------------------------------------------
     def on_send(self):
+        module.log_write(
+            f"发送: text={self.input_box.text().strip()[:20]!r} "
+            f"enabled={self.input_box.isEnabled()} "
+            f"worker={'运行中' if self._worker is not None and self._worker.isRunning() else '无'} "
+            f"agent={'有' if self.agent else '无'}")
         self._mark_active("对话")
         text = self.input_box.text().strip()
         if not text:
@@ -629,14 +635,24 @@ class FloatingWindow(DraggableWindow):
 
         from Tools.tools import Ask_user
 
-        worker = ChatWorker(self.agent, text)
-        worker.chunk.connect(self._on_chat_chunk)
-        worker.done.connect(self._on_chat_done)
-        worker.failed.connect(self._on_chat_fail)
-        worker.ask_requested.connect(self._do_ask_dialog)
-        Ask_user._ask_hook = worker.ask
-        self._worker = worker
-        worker.start()
+        try:
+            worker = ChatWorker(self.agent, text)
+            worker.chunk.connect(self._on_chat_chunk)
+            worker.done.connect(self._on_chat_done)
+            worker.failed.connect(self._on_chat_fail)
+            worker.ask_requested.connect(self._do_ask_dialog)
+            Ask_user._ask_hook = worker.ask
+            self._worker = worker
+            worker.start()
+        except Exception as e:
+            # 任何创建/启动失败都要恢复输入框,避免永久卡死
+            Ask_user._ask_hook = None
+            self.input_box.setEnabled(True)
+            module.log_write(f"ChatWorker 启动失败: {e!r}")
+            if self.display:
+                self.display.append(f"\n[错误] 无法发起对话: {e}")
+            return
+        module.log_write("ChatWorker 已启动")
 
     def _append_reply(self, piece: str):
         """把回复文本追加到所有对话泡(内容同步)。"""

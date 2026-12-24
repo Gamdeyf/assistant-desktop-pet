@@ -32,6 +32,8 @@ class Agent():
         self.max_tool_rounds = max(1, int(chat.get("max_tool_rounds", 8)))
         # ollama 模型驻留时间,空串表示用服务端默认
         self.keep_alive = str(chat.get("keep_alive", "") or "")
+        # 单次请求超时:大模型冷加载可能极慢,超时后让 UI 恢复可用
+        self.request_timeout = float(chat.get("request_timeout", 180) or 180)
 
         # 已注册的工具: name -> {"func", "definition"}
         self._tools: dict[str, dict] = {}
@@ -40,7 +42,8 @@ class Agent():
         base_url = "http://localhost:11434/v1" if self.local else self.url
         # OpenAI SDK 要求 api_key 非空;本地用占位,不写回配置
         self._client = openai.OpenAI(
-            api_key=self.api_key or "ollama", base_url=base_url
+            api_key=self.api_key or "ollama", base_url=base_url,
+            timeout=self.request_timeout, max_retries=0,
         )
         module.log_write(f"初始化模型 {self.model} local={self.local}")
 
@@ -86,11 +89,13 @@ class Agent():
         chat = config.chat
         self.max_tool_rounds = max(1, int(chat.get("max_tool_rounds", 8)))
         self.keep_alive = str(chat.get("keep_alive", "") or "")
+        self.request_timeout = float(chat.get("request_timeout", 180) or 180)
         self.context.enable_user_memory = config.enable_user_memory
 
         base_url = "http://localhost:11434/v1" if self.local else self.url
         self._client = openai.OpenAI(
-            api_key=self.api_key or "ollama", base_url=base_url
+            api_key=self.api_key or "ollama", base_url=base_url,
+            timeout=self.request_timeout, max_retries=0,
         )
 
         self.context.reload_config()

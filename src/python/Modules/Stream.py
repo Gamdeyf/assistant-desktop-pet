@@ -107,6 +107,8 @@ class Config():
             "history_keep": 6,        # 压缩时保留最近多少条原文
             "max_tool_rounds": 8,
             "keep_alive": "",         # ollama 驻留时间,空=默认;如 "0"/"30m"/"-1"
+            "request_timeout": 180,   # 单次模型请求超时(秒),防止大模型
+                                      # 加载卡死导致输入框长时间禁用
         }
 
     # ----- 配置文件读写 -----

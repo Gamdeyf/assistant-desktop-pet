@@ -14,7 +14,7 @@
         "local": true,
         "url": "",
         "api_key": "",
-        "name": "qwen4-35b-a3b:q4km",
+        "name": "qwen3:14b",
         "cloud": {
             "enabled": false,
             "url": "",
@@ -24,8 +24,8 @@
     },
     "stream": true,
     "window": {
-        "x_ratio": 1.0,
-        "y_ratio": 0.5329545454545455,
+        "x_ratio": 0.9724299065420561,
+        "y_ratio": 0.990909090909091,
         "size": 420,
         "large_layout": {
             "pet": [
@@ -59,9 +59,9 @@
     "pet": {
         "walk_enabled": true,
         "walk_speed": 2,
-        "status_interval": 3,
-        "idle_weight": 3,
-        "walk_weight": 2,
+        "status_interval": 5,
+        "idle_weight": 4,
+        "walk_weight": 1,
         "sleep_after_s": 300,
         "auto_name": true,
         "game_dir": "D:\\Program Files\\Arknights bilibili",
@@ -69,8 +69,8 @@
     },
     "bubble": {
         "style": "thought",
-        "stream_hide_s": 10,
-        "reply_hide_s": 30,
+        "stream_hide_s": 40,
+        "reply_hide_s": 60,
         "font_size": 0,
         "bg_color": "#1c1c2a",
         "bg_alpha": 235,

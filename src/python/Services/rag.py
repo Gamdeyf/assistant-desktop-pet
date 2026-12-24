@@ -65,7 +65,9 @@ class VectorStore:
     # ---------- 向量化 ----------
     def embed(self, text: str) -> list[float]:
         try:
-            result = ollama.embed(model=self.model, input=text)
+            # 短超时 + 常驻:嵌入模型仅几百 MB,避免每次冷加载拖慢对话
+            client = ollama.Client(timeout=15)
+            result = client.embed(model=self.model, input=text, keep_alive="-1s")
             return result["embeddings"][0]
         except Exception as e:
             module.log_write(f"Embedding 失败: {e}")
