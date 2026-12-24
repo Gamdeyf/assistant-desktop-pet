@@ -296,6 +296,7 @@ class LayoutCanvas(QWidget):
         self._ref_width = 0
         self._ref_height = 0
         self._pet_pix = QPixmap()
+        self._pet_box = (0.0, 0.0, 1.0, 1.0)
         self._widgets: dict[str, QWidget] = {}
         self._rects = normalize_layout(layout)
         self._drag = None
@@ -332,10 +333,12 @@ class LayoutCanvas(QWidget):
         for name in self._rects:
             self._widgets[name] = self._make_widget(name)
 
-    def set_pet_source(self, image_path: str):
-        """设置桌宠预览图(当前皮肤首帧)。"""
+    def set_pet_source(self, image_path: str, content_box=None):
+        """设置桌宠预览图(当前皮肤首帧)与角色可见内容边界。"""
         self._pet_pix = QPixmap(image_path) if image_path else QPixmap()
+        self._pet_box = content_box or (0.0, 0.0, 1.0, 1.0)
         self._apply_boxes()
+        self.update()
 
     # ---------------- 增删 ----------------
     def add_component(self, kind: str, center_px: QPoint | None = None) -> str:
@@ -453,6 +456,23 @@ class LayoutCanvas(QWidget):
         self.selected_changed.emit(name)
 
     # ---------------- 绘制编辑框线 ----------------
+    def _visual_rect(self, name: str) -> QRect:
+        """组件的视觉边界(框线/手柄/命中区统一使用,所见即所得)。"""
+        widget = self._widgets[name]
+        r = widget.geometry()
+        if name.startswith("display"):
+            inner = widget.visual_rect()
+            return QRect(r.x() + int(inner.x()), r.y() + int(inner.y()),
+                         max(8, int(inner.width())), max(8, int(inner.height())))
+        if name == "pet" and not self._pet_pix.isNull():
+            scaled = self._pet_pix.scaled(
+                r.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation)
+            return QRect(r.center().x() - scaled.width() // 2,
+                         r.center().y() - scaled.height() // 2,
+                         scaled.width(), scaled.height())
+        return r
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -464,20 +484,8 @@ class LayoutCanvas(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 6, 6)
         # 组件编辑框线:贴合视觉边界(气泡本体/居中后的帧图),而非控件矩形
-        for name, widget in self._widgets.items():
-            r = widget.geometry()
-            if name.startswith("display"):
-                inner = widget.visual_rect()
-                r = QRect(r.x() + int(inner.x()), r.y() + int(inner.y()),
-                          int(inner.width()), int(inner.height()))
-            elif name == "pet" and not self._pet_pix.isNull():
-                scaled = self._pet_pix.scaled(
-                    r.size(), Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation)
-                r = QRect(r.center().x() - scaled.width() // 2,
-                          r.center().y() - scaled.height() // 2,
-                          scaled.width(), scaled.height())
-            r = r.adjusted(0, 0, -1, -1)
+        for name in self._widgets:
+            r = self._visual_rect(name).adjusted(0, 0, -1, -1)
             if name == self._selected:
                 pen2 = QPen(QColor("#f9e2af"), 2, Qt.PenStyle.DashLine)
             else:
@@ -485,10 +493,12 @@ class LayoutCanvas(QWidget):
             painter.setPen(pen2)
             painter.drawRect(r)
             if name == self._selected:
-                corner = widget.geometry()
-                painter.fillRect(
-                    corner.right() - 10, corner.bottom() - 10, 12, 12,
-                    QColor("#f9e2af"))
+                # 缩放手柄:贴在视觉框右下角(用完必须恢复 NoBrush,防止泄漏填充)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor("#f9e2af"))
+                painter.drawRect(r.right() - 9, r.bottom() - 9, 10, 10)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(pen2)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -500,14 +510,16 @@ class LayoutCanvas(QWidget):
             return super().mousePressEvent(event)
         pos = event.position().toPoint()
         for name in reversed(list(self._widgets)):
-            rect = self._widgets[name].geometry()
-            corner = QRect(rect.right() - 12, rect.bottom() - 12, 14, 14)
+            # 命中用视觉框,但拖动基准必须是控件矩形(否则气泡每拖一次缩一圈)
+            vr = self._visual_rect(name)
+            corner = QRect(vr.right() - 12, vr.bottom() - 12, 14, 14)
+            widget_rect = QRect(self._widgets[name].geometry())
             if corner.contains(pos):
-                self._drag = ("resize", name, pos, QRect(rect))
+                self._drag = ("resize", name, pos, widget_rect)
                 self._select(name)
                 return
-            if rect.contains(pos):
-                self._drag = ("move", name, pos, QRect(rect))
+            if vr.contains(pos):
+                self._drag = ("move", name, pos, widget_rect)
                 self._select(name)
                 return
         return super().mousePressEvent(event)
@@ -654,7 +666,9 @@ class LayoutEditor(QWidget):
         self.canvas.set_reference(self._pet_ratio, window_ratio,
                                   self._ref_width, self._ref_height)
         self.canvas.drop_requested.connect(self._add_from_palette)
-        self.canvas.set_pet_source(self._pet_frame_path())
+        skin = self._current_skin()
+        self.canvas.set_pet_source(self._pet_frame_path(),
+                                   skin.content_box if skin else None)
         self.rows = {}
         self.canvas_holder = CanvasHolder(self.canvas, window_ratio)
         body.addWidget(self.canvas_holder, 1)
@@ -819,7 +833,9 @@ class LayoutEditor(QWidget):
         window_ratio = self._ref_width / max(1, self._ref_height)
         self.canvas.set_reference(self._pet_ratio, window_ratio,
                                   self._ref_width, self._ref_height)
-        self.canvas.set_pet_source(self._pet_frame_path())
+        skin = self._current_skin()
+        self.canvas.set_pet_source(self._pet_frame_path(),
+                                   skin.content_box if skin else None)
         self.rows["pet"].set_pet_pixmap(QPixmap(self._pet_frame_path()))
         if hasattr(self, "canvas_holder"):
             self.canvas_holder.set_ratio(window_ratio)

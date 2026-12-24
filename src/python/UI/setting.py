@@ -959,11 +959,11 @@ class SettingWindow(QWidget):
         self._memory_window.raise_()
 
     def open_layout_editor(self):
-        """打开独立的大窗口页面布局编辑窗口。"""
+        """打开独立的页面布局与气泡设置窗口。"""
         from UI.layout_editor import LayoutEditor
 
-        # 让编辑窗口参考尺寸跟随当前滑块,而不是上次保存的值
-        self.set.window["size"] = self.size_slider.value()
+        # 编辑器参考尺寸始终用当前生效的窗口大小(与实际窗口比例一致),
+        # 未保存的宽度滑块改动在保存后才会反映到画布
         if self._layout_editor is None:
             self._layout_editor = LayoutEditor(self.set, self)
             self._layout_editor.saved.connect(self.saved.emit)

@@ -101,22 +101,38 @@ class SpeechBubble(QWidget):
         r = QRectF(self.rect()).adjusted(m, m, -m, -m)
         if r.width() <= 8 or r.height() <= 8:
             return r
-        # 把本体沿尾巴反方向平移:尾尖恰好触到控件边缘,对侧贴边,
-        # 避免四周均匀留白造成的“后面多一段”
+        style = getattr(self, "_style", "oval")
+        if style == "thought":
+            # 圆链约占短边一半多,先把本体缩小给它腾空间
+            f = 0.62
+            rw, rh = r.width() * f, r.height() * f
+            r = QRectF(r.center().x() - rw / 2, r.center().y() - rh / 2, rw, rh)
+        # 把本体沿尾巴反方向平移:对侧贴住控件边缘,尾尖伸向另一侧被钳制,
+        # 使本体+尾巴尽量占满控件,消除四周均匀留白造成的“多一段”
         t = self._target
         if not t.isNull():
             cx, cy = r.center().x(), r.center().y()
             dx, dy = t.x() - cx, t.y() - cy
             n = math.hypot(dx, dy)
             if n > 1e-6:
-                style = getattr(self, "_style", "oval")
+                ux, uy = dx / n, dy / n
                 if style == "thought":
-                    # 圆链比尾巴长,预留更多
-                    need = m + min(r.width(), r.height()) * 0.42
+                    want = m + min(r.width(), r.height()) * 0.62
                 else:
-                    need = m + self._TAIL_LEN * self._scale
-                k = min(1.0, need / max(1.0, n))
-                r.translate(-dx / n * need * k, -dy / n * need * k)
+                    want = m + self._TAIL_LEN * self._scale
+                # 位移上限:本体包围盒不得越出控件(按四个轴分别限制)
+                eps = 1e-6
+                cands = [want]
+                if ux > eps:
+                    cands.append(r.left() / ux)
+                elif ux < -eps:
+                    cands.append((self.width() - 1 - r.right()) / -ux)
+                if uy > eps:
+                    cands.append(r.top() / uy)
+                elif uy < -eps:
+                    cands.append((self.height() - 1 - r.bottom()) / -uy)
+                d = max(0.0, min(cands))
+                r.translate(-ux * d, -uy * d)
         return r
 
     def _layout_edit(self):

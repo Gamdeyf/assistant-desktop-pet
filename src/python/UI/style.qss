@@ -44,11 +44,12 @@ QPushButton#closeBtn {
     font-weight: normal;
 }
 QPushButton#closeBtn:hover {
-    background: rgba(255, 80, 80, 220);
-    color: #ffffff;
+    background: transparent;
+    color: #f38ba8;
 }
 QPushButton#closeBtn:pressed {
-    background: rgba(220, 50, 50, 230);
+    background: transparent;
+    color: #e64553;
 }
 
 /* ---------- 设置窗口左侧导航 ---------- */

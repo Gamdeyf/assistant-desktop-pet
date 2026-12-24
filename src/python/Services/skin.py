@@ -76,6 +76,7 @@ class SpriteSkin:
         }
         self._cache: dict[tuple, list] = {}
         self._ratio = None
+        self._content_box = None
 
     # ---------------- 帧数据 ----------------
     def has(self, anim: str) -> bool:
@@ -102,6 +103,32 @@ class SpriteSkin:
                 if (not img.isNull() and img.height()) else 1.0
             )
         return self._ratio
+
+    @property
+    def content_box(self) -> tuple:
+        """idle 首帧中角色可见内容(alpha非零)的归一化边界 (x0,y0,x1,y1)。
+
+        帧图常带透明边距(统一渲染裁剪所致),布局编辑器用它在画布上
+        画出贴合角色本体的框线,而不是含透明边的整图格子。
+        """
+        if self._content_box is None:
+            box = (0.0, 0.0, 1.0, 1.0)
+            first = self.frames("idle")
+            if first:
+                try:
+                    from PIL import Image
+
+                    alpha = Image.open(str(first[0])).getchannel("A")
+                    bbox = alpha.getbbox()
+                    if bbox and alpha.size[0] and alpha.size[1]:
+                        box = (
+                            bbox[0] / alpha.size[0], bbox[1] / alpha.size[1],
+                            bbox[2] / alpha.size[0], bbox[3] / alpha.size[1],
+                        )
+                except Exception:
+                    pass
+            self._content_box = box
+        return self._content_box
 
     # ---------------- 渲染缓存 ----------------
     def pixmaps(self, anim: str, facing: str, w: int, h: int) -> list:
