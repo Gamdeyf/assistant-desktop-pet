@@ -128,5 +128,16 @@ window.stepFrame = function(dt) {
     return "ERR " + (e && e.message ? e.message : e);
   }
 };
+window.boneWorld = function(names) {
+  for (const nm of names) {
+    for (const b of skeleton.bones) {
+      if (b.data.name === nm) return [b.worldX, b.worldY];
+    }
+  }
+  for (const b of skeleton.bones) {
+    if (/head/i.test(b.data.name) && b.data.name !== 'root') return [b.worldX, b.worldY];
+  }
+  return null;
+};
 window.drainLog = function(){ const l = __log; __log = []; return l.join(' | '); };
 </script></body></html>

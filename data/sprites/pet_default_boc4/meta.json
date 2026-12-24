@@ -1,8 +1,12 @@
 {
   "fps": 30,
   "frame_count": 1,
-  "width": 496,
-  "height": 493,
+  "width": 387,
+  "height": 447,
+  "anchor": [
+    0.5,
+    0.5168
+  ],
   "source": "build_char_1012_skadi2_boc#4 / Default (Spine 3.8.99, spine-webgl)",
   "skin": "浊心斯卡蒂 boc#4",
   "character": "char_1012_skadi2",

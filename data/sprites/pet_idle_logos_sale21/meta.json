@@ -1,8 +1,12 @@
 {
   "fps": 30,
   "frame_count": 150,
-  "width": 669,
-  "height": 682,
+  "width": 445,
+  "height": 668,
+  "anchor": [
+    0.5,
+    0.5007
+  ],
   "source": "build_char_4133_logos_sale#21 / Relax (Spine 3.8.99, spine-webgl)",
   "skin": "逻各斯 栖玄羽",
   "character": "char_4133_logos",

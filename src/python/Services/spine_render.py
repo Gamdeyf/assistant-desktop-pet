@@ -198,6 +198,7 @@ def render_skin(prefix: str | Path,
     gbx = gby = 1e9
     gbX = gbY = -1e9
     metas = {}
+    heads = []
     for anim_name, out_dir, role in jobs:
         ret = b.run_js(f"setup({json.dumps(anim_name)}, {fps}, [], {max_pixels});")
         if not isinstance(ret, str) or ret.startswith("TIMEOUT"):
@@ -207,11 +208,25 @@ def render_skin(prefix: str | Path,
         metas[role] = (anim_name, out_dir, info)
         gbx = min(gbx, info["bx"]); gby = min(gby, info["by"])
         gbX = max(gbX, info["bX"]); gbY = max(gbY, info["bY"])
+        if role == "idle":
+            hw = b.run_js("JSON.stringify(boneWorld(['F_Head','Head','head']))")
+            try:
+                if hw and hw != "null":
+                    h = json.loads(hw)
+                    heads.append((float(h[0]), float(h[1])))
+            except Exception:
+                pass
 
     gw, gh = max(1.0, gbX - gbx), max(1.0, gbY - gby)
     scale = min(1280 * 0.95 / gw, 960 * 0.95 / gh, 2.0)
-    gcx, gcy = (gbx + gbX) / 2, (gby + gbY) / 2
-    say(f"GLOBAL box={gbx:.0f},{gby:.0f},{gbX:.0f},{gbY:.0f} scale={scale:.3f}")
+    # 锚点 = 头骨世界位置(刚性,不受发饰/裙摆摆动影响),
+    # 渲染时恒映射到画布中心:换向/换动作时脸部稳定
+    if heads:
+        gcx = sum(h[0] for h in heads) / len(heads)
+        gcy = sum(h[1] for h in heads) / len(heads)
+    else:
+        gcx, gcy = (gbx + gbX) / 2, (gby + gbY) / 2
+    say(f"GLOBAL box={gbx:.0f},{gby:.0f},{gbX:.0f},{gbY:.0f} scale={scale:.3f} head=({gcx:.0f},{gcy:.0f})")
 
     # 2) 统一标度/锚点渲染,帧 PNG 字节暂存
     dt = 1.0 / fps
@@ -233,33 +248,68 @@ def render_skin(prefix: str | Path,
                 say(f"PROGRESS {role} {i}/{n}")
         role_frames[role] = datas
 
-    # 3) 全局裁剪框:跨所有角色取并集,保证各动作画布同尺寸同锚点
-    union = None
-    canvas_size = None
-    for datas in role_frames.values():
-        for d in datas:
-            img = Image.open(io.BytesIO(d))
-            canvas_size = img.size
-            box = img.getchannel("A").getbbox()
-            if box:
-                union = box if union is None else (
-                    min(union[0], box[0]), min(union[1], box[1]),
-                    max(union[2], box[2]), max(union[3], box[3]),
-                )
-    if not union:
-        srv.shutdown()
-        raise RuntimeError("所有帧全透明,渲染异常")
-    cw, ch = union[2] - union[0], union[3] - union[1]
-    mx, my = int(cw * 0.08), int(ch * 0.08)
-    box = (max(0, union[0] - mx), max(0, union[1] - my),
-           min(canvas_size[0], union[2] + mx) & ~1,
-           min(canvas_size[1], union[3] + my) & ~1)
-    w, h = box[2] - box[0], box[3] - box[1]
+    # 3) 逐角色裁剪:每个动作用自己的内容包围盒做画布(不再被 sleep 等
+    #    宽动作撑大)。锚点参考系:所有动作在同一 fixed 坐标系渲染,
+    #    像素可直接比较 —— 取 idle 内容包围盒中心作为角色视觉中心基准,
+    #    各动作记录该基准在自己画布中的比例,显示端据此对齐,切换不跳位
+    W_full, H_full = 1280, 960
 
-    # 4) 按角色统一裁剪保存
+    def _union_of(datas):
+        u = None
+        for d in datas:
+            b = Image.open(io.BytesIO(d)).getchannel("A").getbbox()
+            if b:
+                u = b if u is None else (
+                    min(u[0], b[0]), min(u[1], b[1]),
+                    max(u[2], b[2]), max(u[3], b[3]))
+        return u
+
+    rx, ry = W_full / 2.0, H_full / 2.0
+    if "idle" in role_frames:
+        u = _union_of(role_frames["idle"])
+        if u:
+            # 用 alpha 质心(面积加权重心)做基准:头发等单侧装饰会带偏
+            # 包围盒中心,导致镜像换向时身体看起来偏移;质心更贴近身体
+            try:
+                import numpy as np
+
+                acc = None
+                for d in role_frames["idle"]:
+                    a = np.asarray(Image.open(io.BytesIO(d)).convert("A"),
+                                   dtype=np.uint8)
+                    m = (a > 128).astype(np.float32)
+                    acc = m if acc is None else acc + m
+                ys, xs = np.nonzero(acc)
+                if len(xs):
+                    # 锚点 x 用躯干中段(身高 35%~65%)重心,实测换向位移最小:
+                    # 全图/下半身质心被裙摆流苏摆动带偏,头部带被发饰不对称干扰
+                    y0 = ys.min(); y1 = ys.max()
+                    band = (ys >= y0 + (y1 - y0) * 0.35) & (ys <= y0 + (y1 - y0) * 0.65)
+                    if band.any():
+                        rx = float(xs[band].mean())
+                    else:
+                        rx = float(xs.mean())
+                    ry = float(ys.mean())
+                else:
+                    rx, ry = (u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0
+            except Exception:
+                rx, ry = (u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0
+
     for role, (anim_name, out_dir, info) in metas.items():
         out_dir.mkdir(parents=True, exist_ok=True)
         datas = role_frames[role]
+        union = _union_of(datas)
+        if not union:
+            srv.shutdown()
+            raise RuntimeError(f"{role} 所有帧全透明")
+        cw, ch = union[2] - union[0], union[3] - union[1]
+        mx, my = int(cw * 0.08), int(ch * 0.08)
+        box = (max(0, union[0] - mx), max(0, union[1] - my),
+               min(W_full, union[2] + mx) & ~1, min(H_full, union[3] + my) & ~1)
+        w, h = box[2] - box[0], box[3] - box[1]
+        # 基准点在裁剪画布中的比例
+        ax = round((rx - box[0]) / w, 4)
+        ay = round((ry - box[1]) / h, 4)
         for i, d in enumerate(datas):
             Image.open(io.BytesIO(d)).convert("RGBA").crop(box).save(
                 out_dir / f"frame_{i:03d}.png")
@@ -268,12 +318,14 @@ def render_skin(prefix: str | Path,
             "frame_count": len(datas),
             "width": w,
             "height": h,
+            "anchor": [ax, ay],
             "source": f"{prefix.name} / {anim_name} (Spine 3.8.99, spine-webgl)",
             "skin": skin_tag or prefix.name,
             "character": char_tag,
             "facing": facing,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
-        result[role] = {"anim": anim_name, "frames": len(datas), "dir": str(out_dir)}
+        result[role] = {"anim": anim_name, "frames": len(datas), "dir": str(out_dir),
+                        "anchor": [ax, ay]}
         say(f"DONE {role} {out_dir}")
 
     srv.shutdown()

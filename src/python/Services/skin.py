@@ -74,6 +74,17 @@ class SpriteSkin:
         self._paths = {
             a: sorted(d.glob("frame_*.png")) for a, d in self.dirs.items()
         }
+        # 每动作画布的锚点比例(角色中心对齐基准),缺省居中
+        self._anchors = {}
+        for a, d in self.dirs.items():
+            anc = _read_meta(d).get("anchor")
+            if isinstance(anc, (list, tuple)) and len(anc) == 2:
+                try:
+                    self._anchors[a] = (float(anc[0]), float(anc[1]))
+                except (TypeError, ValueError):
+                    self._anchors[a] = (0.5, 0.5)
+            else:
+                self._anchors[a] = (0.5, 0.5)
         self._cache: dict[tuple, list] = {}
         self._ratio = None
         self._content_box = None
@@ -138,7 +149,7 @@ class SpriteSkin:
         key = (anim, facing, w, h)
         cached = self._cache.get(key)
         if cached is None:
-            cached = self._compose(self.frames(anim), facing, w, h)
+            cached = self._compose(anim, self.frames(anim), facing, w, h)
             if len(self._cache) > 32:  # 控制尺寸档位数,防止无限增长
                 self._cache.clear()
             self._cache[key] = cached
@@ -153,20 +164,36 @@ class SpriteSkin:
     def clear_cache(self):
         self._cache.clear()
 
-    def _compose(self, paths, facing: str, w: int, h: int) -> list:
+    def _compose(self, anim: str, paths, facing: str, w: int, h: int) -> list:
+        """缩放帧并合成到统一尺寸画布,按锚点对齐(动作切换角色不跳位)。"""
+        from PySide6.QtGui import QPainter
+
+        mirror = facing != self.facing
+        ax, ay = self._anchors.get(anim, (0.5, 0.5))
+        if mirror:
+            ax = 1.0 - ax
         out = []
         for path in paths:
             pix = QPixmap(str(path))
             if pix.isNull():
                 continue
-            pix = pix.scaled(
+            if mirror:
+                pix = QPixmap.fromImage(pix.toImage().mirrored(True, False))
+            scaled = pix.scaled(
                 w, h,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
-            if facing != self.facing:
-                pix = QPixmap.fromImage(pix.toImage().mirrored(True, False))
-            out.append(pix)
+            canvas = QPixmap(w, h)
+            canvas.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(canvas)
+            painter.drawPixmap(
+                int(w / 2 - ax * scaled.width()),
+                int(h / 2 - ay * scaled.height()),
+                scaled,
+            )
+            painter.end()
+            out.append(canvas)
         return out
 
     def __repr__(self):
