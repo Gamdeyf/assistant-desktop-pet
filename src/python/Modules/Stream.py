@@ -91,8 +91,9 @@ class Config():
             "skin": "boc4",           # sprites 目录下的皮肤键
             "auto_name": True,        # 名字跟随皮肤角色;False 用手动输入
         }
-        # 回复气泡:停留时长与外观
+        # 回复气泡:形状样式、停留时长与外观
         self.bubble = {
+            "style": "oval",          # oval 椭圆尾泡 / spiky 尖角喊话 / thought 思想泡
             "stream_hide_s": 10,      # 流式结束后停留秒数
             "reply_hide_s": 30,       # 非流式结束后停留秒数
             "bg_color": "#1c1c2a",

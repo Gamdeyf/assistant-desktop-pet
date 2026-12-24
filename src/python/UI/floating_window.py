@@ -4,13 +4,14 @@ import math
 import os
 import random
 import sys
+import threading
 import time
 from pathlib import Path
 
 # 支持直接从 UI 目录运行:把包根(src/python)加入 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from PySide6.QtCore import QPointF, QRect, QRectF, QTimer, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, QThread, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -39,152 +40,62 @@ from Services.service import Elf, Status
 from Services.skin import discover_skins
 from Modules.Stdio import stdio
 from UI.base_window import DraggableWindow
-from UI.layout_editor import merged_layout
+from UI.bubble import SpeechBubble
+from UI.layout_editor import normalize_layout
 from UI.style import load_style
 
 stdio()
 module = Module("FloatingWindow")
 
 
-class SpeechBubble(QWidget):
-    """漫画式椭圆气泡:半透明背景 + 指向人物的尖角。"""
+class ChatWorker(QThread):
+    """对话工作线程:模型请求/工具执行全部离开 GUI 主线程,避免卡顿。"""
 
-    _INSET = 10.0       # 椭圆到控件边缘的留白,给尖角留空间
-    _TAIL_HALF = 8.0    # 尖角根部相对椭圆的半角(度)
-    _TAIL_LEN = 16.0    # 尖角伸出长度
+    chunk = Signal(str)          # 流式文本块
+    done = Signal(object)        # 完成,附结果 dict(非流式含 text)
+    failed = Signal(str)         # 错误信息
+    ask_requested = Signal(str, str)  # (问题, 默认值) → 主线程弹输入框
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._target = QPointF()
-        self._fill = QColor(28, 28, 42, 235)
-        self._border = QColor(137, 180, 250, 200)
+    def __init__(self, agent, text: str):
+        super().__init__()
+        self.agent = agent
+        self.text = text
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._answer = None
 
-        self.edit = QTextEdit(self)
-        self.edit.setObjectName("speechText")
-        self.edit.setReadOnly(True)
-        self.edit.setFrameShape(QFrame.Shape.NoFrame)
-        self.edit.viewport().setAutoFillBackground(False)
-
-        self.apply_config()
-
-    def apply_config(self):
-        """从配置读取气泡颜色、透明度与字号并应用。"""
-        bubble = Config().bubble
-        fill = QColor(bubble.get("bg_color", "#1c1c2a"))
-        fill.setAlpha(min(255, max(0, int(bubble.get("bg_alpha", 235)))))
-        border = QColor(bubble.get("border_color", "#89b4fa"))
-        border.setAlpha(min(255, max(0, int(bubble.get("border_alpha", 200)))))
-        self._fill, self._border = fill, border
-
-        css = ("QTextEdit#speechText { background: transparent; border: none;"
-               " color: #e6e6e6; padding: 4px 8px;")
+    def run(self):
         try:
-            font_size = int(bubble.get("font_size", 0) or 0)
-        except (TypeError, ValueError):
-            font_size = 0
-        if font_size > 0:
-            css += f" font-size: {font_size}px;"
-        self.edit.setStyleSheet(css + " }")
-        self.update()
+            if self.agent.stream:
+                for piece in self.agent.chat_stream(self.text):
+                    if piece:
+                        self.chunk.emit(piece)
+                self.done.emit(None)
+            else:
+                self.done.emit(self.agent.chat(self.text))
+        except AssistantError as e:
+            self.failed.emit(f"[错误 {e.ERROR_CODE}] {e}")
+        except Exception as e:
+            self.failed.emit(f"[错误] {e}")
+        finally:
+            # 防止悬挂等待中的 ask
+            with self._cond:
+                self._answer = ""
+                self._cond.notify_all()
 
-    # 供 FloatingWindow 逐字写入 / 读取
-    def append(self, text: str):
-        self.edit.append(text)
+    def ask(self, question: str, default: str = "") -> str:
+        """供 Ask_user 钩子调用:从工作线程请求主线程弹窗并阻塞等待答案。"""
+        with self._cond:
+            self._answer = None
+            self.ask_requested.emit(question, default)
+            while self._answer is None:
+                self._cond.wait()
+            return self._answer
 
-    def toPlainText(self) -> str:
-        return self.edit.toPlainText()
-
-    def textCursor(self):
-        return self.edit.textCursor()
-
-    def setTextCursor(self, cursor):
-        self.edit.setTextCursor(cursor)
-
-    def ensureCursorVisible(self):
-        self.edit.ensureCursorVisible()
-
-    def clear(self):
-        self.edit.clear()
-
-    def set_target(self, point):
-        """设置尖角指向的位置(气泡内部坐标)。"""
-        if isinstance(point, (tuple, list)):
-            point = QPointF(float(point[0]), float(point[1]))
-        else:
-            point = QPointF(point)
-        self._target = point
-        self.update()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._layout_edit()
-
-    def _body_rect(self) -> QRectF:
-        m = self._INSET
-        return QRectF(self.rect()).adjusted(m, m, -m, -m)
-
-    def _layout_edit(self):
-        """把文本框放在椭圆内接矩形里,避免文字越过弧线。"""
-        body = self._body_rect()
-        if body.width() <= 8 or body.height() <= 8:
-            return
-        w = max(1, int(body.width() * 0.72))
-        h = max(1, int(body.height() * 0.72))
-        center = body.center()
-        self.edit.setGeometry(
-            int(center.x() - w / 2),
-            int(center.y() - h / 2),
-            w,
-            h,
-        )
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-        body = self._body_rect()
-        if body.width() <= 8 or body.height() <= 8:
-            return
-
-        a = body.width() / 2
-        b = body.height() / 2
-        center = body.center()
-
-        if self._target.isNull():
-            dx, dy = 0.0, b
-        else:
-            dx = self._target.x() - center.x()
-            dy = self._target.y() - center.y()
-        if abs(dx) < 1e-6 and abs(dy) < 1e-6:
-            dx, dy = 0.0, b
-
-        # 尖角在椭圆上的方向(Qt 角度:0 在右侧,逆时针为正)
-        angle = math.degrees(math.atan2(-dy / b, dx / a))
-        start = angle + self._TAIL_HALF
-        sweep = 360.0 - 2 * self._TAIL_HALF
-
-        # 尖角朝目标方向,并限制在控件内
-        length = math.hypot(dx, dy)
-        ux, uy = dx / length, dy / length
-        rad = math.radians(angle)
-        bx = center.x() + a * math.cos(rad)
-        by = center.y() - b * math.sin(rad)
-        bounds = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        tip = QPointF(
-            min(max(bx + ux * self._TAIL_LEN, bounds.left()), bounds.right()),
-            min(max(by + uy * self._TAIL_LEN, bounds.top()), bounds.bottom()),
-        )
-
-        # 用一条连续路径画椭圆 + 尖角,避免接缝
-        path = QPainterPath()
-        path.arcMoveTo(body, start)
-        path.arcTo(body, start, sweep)
-        path.lineTo(tip)
-        path.closeSubpath()
-
-        painter.setPen(QPen(self._border, 1.5))
-        painter.setBrush(self._fill)
-        painter.drawPath(path)
+    def provide_answer(self, answer: str):
+        with self._cond:
+            self._answer = answer
+            self._cond.notify_all()
 
 
 class FloatingWindow(DraggableWindow):
@@ -200,6 +111,7 @@ class FloatingWindow(DraggableWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self._hover = False
         self._mouse_over = False
+        self._worker = None
         self._mode = "medium"
         self._transparent = False
         self._has_reply = False
@@ -234,9 +146,9 @@ class FloatingWindow(DraggableWindow):
         self.input_box.setPlaceholderText("和我说点什么...")
         input_row.addWidget(self.input_box)
 
-        # 回复区:漫画气泡样式,大窗口且收到回复后显示
-        self.display = SpeechBubble(self)
-        self.display.setVisible(False)
+        # 回复区:漫画气泡,数量与位置由布局配置决定(可在布局编辑器增删)
+        self._bubbles = {}
+        self.display = self._make_bubble("display")
 
         self.input_box.returnPressed.connect(self.on_send)
 
@@ -323,13 +235,36 @@ class FloatingWindow(DraggableWindow):
         self._relayout()
 
     def _update_display_visible(self):
-        """只有大窗口且已有回复时才显示回复框。"""
-        self.display.setVisible(self._mode == "large" and self._has_reply)
+        """只有大窗口且已有回复时才显示气泡(所有对话泡同步)。"""
+        visible = self._mode == "large" and self._has_reply
+        for bubble in self._bubbles.values():
+            bubble.setVisible(visible)
 
     def _hide_bubble(self):
         """自动隐藏回复气泡,下次回复时再显示。"""
         self._has_reply = False
         self._update_display_visible()
+
+    def _make_bubble(self, name: str) -> SpeechBubble:
+        bubble = SpeechBubble(self)
+        bubble.setVisible(False)
+        self._bubbles[name] = bubble
+        return bubble
+
+    def _sync_bubbles(self, rects: dict):
+        """按布局创建/销毁对话泡实例,主泡(键序第一个)承接回复。"""
+        wanted = [k for k in rects if k.startswith("display")]
+        for name in wanted:
+            bubble = self._bubbles.get(name) or self._make_bubble(name)
+            bubble.setGeometry(rects[name])
+            bubble.set_target(rects["pet"].center() - rects[name].topLeft())
+        for name in [k for k in self._bubbles if k not in wanted]:
+            bubble = self._bubbles.pop(name)
+            bubble.deleteLater()
+        if wanted:
+            self.display = self._bubbles.get("display") or self._bubbles[wanted[0]]
+        else:
+            self.display = None
 
     def _relayout(self):
         """按当前模式摆放页面组件;大窗口读取编辑窗口保存的布局。"""
@@ -343,6 +278,10 @@ class FloatingWindow(DraggableWindow):
         if self._mode == "large":
             rects = self._large_rects(w, h)
             rects["pet"] = self._fit_pet_rect(rects["pet"], w, h)
+            self.pet_label.setGeometry(rects["pet"])
+            if "input" in rects:
+                self.input_widget.setGeometry(rects["input"])
+            self._sync_bubbles(rects)
         else:
             inner_h = max(1, h - 2 * m)
             pet_h = inner_h if self._mode == "small" else int(inner_h * 0.65)
@@ -356,16 +295,18 @@ class FloatingWindow(DraggableWindow):
             )
             display_y = input_rect.y() + input_rect.height() + gap
             display = QRect(m, display_y, inner_w, max(0, h - m - display_y))
-            rects = {"pet": pet, "input": input_rect, "display": display}
+            self.pet_label.setGeometry(pet)
+            self.input_widget.setGeometry(input_rect)
+            # 非大窗口固定使用单个默认对话泡
+            if "display" not in self._bubbles:
+                self._make_bubble("display")
+            for name in [k for k in self._bubbles if k != "display"]:
+                self._bubbles.pop(name).deleteLater()
+            self.display = self._bubbles["display"]
+            self.display.setGeometry(display)
+            self.display.set_target(pet.center() - display.topLeft())
 
-        self.pet_label.setGeometry(rects["pet"])
-        self.input_widget.setGeometry(rects["input"])
-        self.display.setGeometry(rects["display"])
-        if self._mode == "large":
-            self.display.set_target(
-                rects["pet"].center() - rects["display"].topLeft()
-            )
-
+        self._update_display_visible()
         if hasattr(self, "_skin"):
             self._update_pet()
 
@@ -388,8 +329,8 @@ class FloatingWindow(DraggableWindow):
         return QRect(x, y, new_w, new_h)
 
     def _large_rects(self, w: int, h: int) -> dict:
-        """把配置里的比例换算成大窗口下的实际矩形。"""
-        layout = merged_layout(self.config.window.get("large_layout"))
+        """把配置里的比例换算成大窗口下的实际矩形(支持动态组件键)。"""
+        layout = normalize_layout(self.config.window.get("large_layout"))
         rects = {}
         for name, (x, y, rw, rh) in layout.items():
             rects[name] = QRect(
@@ -513,8 +454,9 @@ class FloatingWindow(DraggableWindow):
             return pet
 
         rect = pet.united(self.input_widget.geometry())
-        if self.display.isVisible():
-            rect = rect.united(self.display.geometry())
+        for bubble in self._bubbles.values():
+            if bubble.isVisible():
+                rect = rect.united(bubble.geometry())
         return rect
 
     def _update_hover(self):
@@ -667,63 +609,90 @@ class FloatingWindow(DraggableWindow):
         )
 
     # ------------------------------------------------------------------
-    # 对话
+    # 对话(工作线程执行,主线程只做界面更新)
     # ------------------------------------------------------------------
     def on_send(self):
         self._mark_active("对话")
         text = self.input_box.text().strip()
         if not text:
             return
+        if self._worker is not None and self._worker.isRunning():
+            return  # 上一轮还没结束
         self.input_box.clear()
         self._bubble_timer.stop()
         # 气泡只显示最近一轮对话
-        self.display.clear()
-        self.display.append(f"你:{text}")
+        for bubble in self._bubbles.values():
+            bubble.clear()
+        if self.display:
+            self.display.append(f"你:{text}")
 
         if self.agent is None:
             return
 
         self.input_box.setEnabled(False)
-        self.display.append(f"{self.elf.name}:")
+        if self.display:
+            self.display.append(f"{self.elf.name}:")
 
-        try:
-            if self.agent.stream:
-                for piece in self.agent.chat_stream(text):
-                    if piece:
-                        self._has_reply = True
-                        self._update_display_visible()
-                    cursor = self.display.textCursor()
-                    cursor.movePosition(QTextCursor.MoveOperation.End)
-                    cursor.insertText(piece)
-                    self.display.setTextCursor(cursor)
-                    self.display.ensureCursorVisible()
-                    QApplication.processEvents()
-                self._bubble_timer.start(self._hide_ms("stream_hide_s", 10))
-            else:
-                result = self.agent.chat(text)
-                cursor = self.display.textCursor()
-                cursor.movePosition(QTextCursor.MoveOperation.End)
-                cursor.insertText(result["text"])
-                self.display.setTextCursor(cursor)
-                self.display.ensureCursorVisible()
-                if result["text"].strip():
-                    self._has_reply = True
-                    self._update_display_visible()
-                self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
-        except AssistantError as e:
-            module.log_write(f"对话失败[{e.ERROR_CODE}]: {e}")
+        from Tools.tools import Ask_user
+
+        worker = ChatWorker(self.agent, text)
+        worker.chunk.connect(self._on_chat_chunk)
+        worker.done.connect(self._on_chat_done)
+        worker.failed.connect(self._on_chat_fail)
+        worker.ask_requested.connect(self._do_ask_dialog)
+        Ask_user._ask_hook = worker.ask
+        self._worker = worker
+        worker.start()
+
+    def _append_reply(self, piece: str):
+        """把回复文本追加到所有对话泡(内容同步)。"""
+        for bubble in self._bubbles.values():
+            cursor = bubble.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            cursor.insertText(piece)
+            bubble.setTextCursor(cursor)
+            bubble.ensureCursorVisible()
+
+    def _on_chat_chunk(self, piece: str):
+        if piece:
             self._has_reply = True
             self._update_display_visible()
-            self.display.append(f"\n[错误 {e.ERROR_CODE}] {e}")
+            self._append_reply(piece)
+
+    def _on_chat_done(self, result):
+        from Tools.tools import Ask_user
+
+        Ask_user._ask_hook = None
+        if result:  # 非流式:一次性插入完整回复
+            text = result.get("text", "")
+            self._append_reply(text)
+            if text.strip():
+                self._has_reply = True
+                self._update_display_visible()
             self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
-        except Exception as e:
-            module.log_write(f"未预期的对话错误: {e}")
-            self._has_reply = True
-            self._update_display_visible()
-            self.display.append(f"\n[错误] {e}")
-            self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
-        finally:
-            self.input_box.setEnabled(True)
+        else:  # 流式:已逐块输出
+            self._bubble_timer.start(self._hide_ms("stream_hide_s", 10))
+        self.input_box.setEnabled(True)
+
+    def _on_chat_fail(self, message: str):
+        from Tools.tools import Ask_user
+
+        Ask_user._ask_hook = None
+        module.log_write(f"对话失败: {message}")
+        self._has_reply = True
+        self._update_display_visible()
+        if self.display:
+            self.display.append(f"\n{message}")
+        self._bubble_timer.start(self._hide_ms("reply_hide_s", 30))
+        self.input_box.setEnabled(True)
+
+    def _do_ask_dialog(self, question: str, default: str):
+        """主线程槽:模型 ask_user 工具弹窗,结果回传给工作线程。"""
+        from PySide6.QtWidgets import QInputDialog
+
+        text, ok = QInputDialog.getText(self, "助手询问", question, default=default)
+        if self._worker is not None:
+            self._worker.provide_answer(text.strip() if ok else "用户取消了回答")
 
     # ------------------------------------------------------------------
     # 窗口层级 / 刷新 / 几何保存
@@ -750,7 +719,8 @@ class FloatingWindow(DraggableWindow):
         self._apply_layout()
         self._apply_window_layer()
         self._status_timer.setInterval(self._status_interval_ms())
-        self.display.apply_config()
+        for bubble in self._bubbles.values():
+            bubble.apply_config()
         skin = None
         if isinstance(self.config.pet, dict):
             skin = self.config.pet.get("skin")
@@ -788,9 +758,17 @@ class FloatingWindow(DraggableWindow):
         self.elf.location = [self.x(), self.y()]
 
     def closeEvent(self, event):
-        """关闭时只保存宽度;高度由 Elf 决定。"""
+        """关闭时只保存宽度;高度由 Elf 决定;顺手回收对话线程。"""
         self.config.window["size"] = self.width()
         self.config.save()
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            from Tools.tools import Ask_user
+
+            Ask_user._ask_hook = None
+            worker.provide_answer("")  # 解除可能存在的弹窗等待
+            worker.requestInterruption()
+            worker.wait(3000)
         super().closeEvent(event)
 
 

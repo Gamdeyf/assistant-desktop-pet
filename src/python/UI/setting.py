@@ -35,6 +35,8 @@ module = Module("Settings")
 class ColorButton(QPushButton):
     """颜色选择按钮:显示当前色块,点击弹出系统调色板。"""
 
+    color_changed = Signal(str)
+
     def __init__(self, color: str = "#000000", parent=None):
         super().__init__(parent)
         self.color = color
@@ -49,6 +51,7 @@ class ColorButton(QPushButton):
         if chosen.isValid():
             self.color = chosen.name()
             self._refresh()
+            self.color_changed.emit(self.color)
 
     def _refresh(self):
         # 深色底用浅色字,保证色块上的文字可读;形状交给 qss
@@ -99,7 +102,7 @@ class ModelSection(QWidget):
 
         self.tip = QLabel()
         self.tip.setWordWrap(True)
-        self.tip.setStyleSheet("color: #888888;")
+        self.tip.setStyleSheet("color: #a6adc8;")
         layout.addWidget(self.tip)
 
         layout.addWidget(QLabel("模型名称："))
@@ -247,7 +250,6 @@ class SettingWindow(QWidget):
         for name, anchor in [
             ("悬浮窗", "悬浮窗设置"),
             ("桌宠行为", "桌宠行为"),
-            ("回复气泡", "回复气泡"),
             ("程序设置", "程序设置"),
             ("智能体", "智能体设置"),
             ("模型设置", "模型设置"),
@@ -337,7 +339,7 @@ class SettingWindow(QWidget):
         )
 
         layout.addWidget(QLabel("大窗口页面布局："))
-        self.layout_btn = QPushButton("编辑大窗口页面布局")
+        self.layout_btn = QPushButton("页面布局与气泡设置")
         self.layout_btn.clicked.connect(self.open_layout_editor)
         layout.addWidget(self.layout_btn)
 
@@ -347,7 +349,6 @@ class SettingWindow(QWidget):
 
         # 桌宠行为
         pet = self.set.pet if isinstance(self.set.pet, dict) else {}
-        bubble = self.set.bubble if isinstance(self.set.bubble, dict) else {}
 
         self._section(layout, "桌宠行为")
 
@@ -446,7 +447,7 @@ class SettingWindow(QWidget):
         layout.addLayout(slot_row)
 
         self.skin_status = QLabel("")
-        self.skin_status.setStyleSheet("color: #888888;")
+        self.skin_status.setStyleSheet("color: #a6adc8;")
         layout.addWidget(self.skin_status)
 
         self._scan_worker = None
@@ -454,43 +455,6 @@ class SettingWindow(QWidget):
         self._skinpacks = {}      # 包名 -> ab 路径
         self._group_cache = {}    # 当前包的皮肤资产
         self._proc = None
-
-        # 回复气泡外观
-        self._section(layout, "回复气泡")
-
-        bubble_grid = QGridLayout()
-        bubble_grid.addWidget(QLabel("流式停留(秒)："), 0, 0)
-        self.stream_hide_spin = self._spin(bubble.get("stream_hide_s", 10), 1, 300)
-        bubble_grid.addWidget(self.stream_hide_spin, 1, 0)
-        bubble_grid.addWidget(QLabel("普通停留(秒)："), 0, 1)
-        self.reply_hide_spin = self._spin(bubble.get("reply_hide_s", 30), 1, 600)
-        bubble_grid.addWidget(self.reply_hide_spin, 1, 1)
-        bubble_grid.addWidget(QLabel("字号(0=默认)："), 0, 2)
-        self.font_spin = self._spin(bubble.get("font_size", 0), 0, 40)
-        bubble_grid.addWidget(self.font_spin, 1, 2)
-        layout.addLayout(bubble_grid)
-
-        alpha_row = QHBoxLayout()
-        alpha_row.addWidget(QLabel("背景不透明度："))
-        self.alpha_slider = NoWheelSlider(Qt.Orientation.Horizontal)
-        self.alpha_slider.setRange(0, 255)
-        self.alpha_slider.setValue(self._clamp(bubble.get("bg_alpha", 235), 0, 255))
-        self.alpha_label = QLabel(str(self.alpha_slider.value()))
-        alpha_row.addWidget(self.alpha_slider, 1)
-        alpha_row.addWidget(self.alpha_label)
-        layout.addLayout(alpha_row)
-        self.alpha_slider.valueChanged.connect(
-            lambda v: self.alpha_label.setText(str(v))
-        )
-
-        color_row = QHBoxLayout()
-        color_row.addWidget(QLabel("背景色："))
-        self.bg_btn = ColorButton(str(bubble.get("bg_color", "#1c1c2a")))
-        color_row.addWidget(self.bg_btn)
-        color_row.addWidget(QLabel("边框色："))
-        self.border_btn = ColorButton(str(bubble.get("border_color", "#89b4fa")))
-        color_row.addWidget(self.border_btn)
-        layout.addLayout(color_row)
 
         # 程序设置
         self._section(layout, "程序设置")
@@ -955,15 +919,6 @@ class SettingWindow(QWidget):
         }
         if self._skins:
             self.set.pet["skin"] = self.skin_combo.currentData()
-        self.set.bubble = {
-            "stream_hide_s": int(self.stream_hide_spin.value()),
-            "reply_hide_s": int(self.reply_hide_spin.value()),
-            "font_size": int(self.font_spin.value()),
-            "bg_color": self.bg_btn.color,
-            "bg_alpha": self.alpha_slider.value(),
-            "border_color": self.border_btn.color,
-            "border_alpha": 200,
-        }
         self.set.chat = {
             "summary_trigger": int(self.trigger_spin.value()),
             "history_keep": int(self.keep_spin.value()),

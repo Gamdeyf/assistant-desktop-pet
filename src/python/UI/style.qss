@@ -28,6 +28,11 @@ QWidget#memoryWindow {
     background-color: #1e1e2e;
 }
 
+/* 布局编辑器:深色底,否则浅色背景上白字看不清 */
+QWidget#layoutEditor {
+    background-color: #1e1e2e;
+}
+
 /* 无边框窗口的自定义关闭按钮 */
 QPushButton#closeBtn {
     background: transparent;
@@ -70,6 +75,21 @@ QPushButton[kind="navBtn"]:checked {
 
 /* ---------- 分区标题 ---------- */
 QLabel[kind="sectionHead"] {
+    color: #89b4fa;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+/* 设置/布局窗口内的标签文字提亮,避免发灰看不清
+   (内联样式的灰色提示文字优先级更高,不受影响) */
+QWidget#settingPanel QLabel,
+QWidget#layoutEditor QLabel {
+    color: #f5f7ff;
+}
+
+/* 分区标题保持主题蓝(特异性需高于上一条) */
+QWidget#settingPanel QLabel[kind="sectionHead"],
+QWidget#layoutEditor QLabel[kind="sectionHead"] {
     color: #89b4fa;
     font-size: 15px;
     font-weight: bold;

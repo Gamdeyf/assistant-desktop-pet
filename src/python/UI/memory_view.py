@@ -58,7 +58,7 @@ class MemoryWindow(QWidget):
         top.addWidget(self.scope_combo)
         top.addStretch(1)
         self.tip = QLabel()
-        self.tip.setStyleSheet("color: #888888;")
+        self.tip.setStyleSheet("color: #a6adc8;")
         top.addWidget(self.tip)
         layout.addLayout(top)
 

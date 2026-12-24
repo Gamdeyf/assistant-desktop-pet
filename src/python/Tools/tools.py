@@ -15,6 +15,67 @@ module = Module("Tools")
 module.log_write("示例工具模块加载")
 
 
+def _decode_output(raw: bytes) -> str:
+    """命令输出解码:优先 UTF-8,退回 GBK(Windows 控制台),再兜底替换。"""
+    if not raw:
+        return ""
+    for enc in ("utf-8", "gbk"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+class Run_command:
+    """执行系统命令(cmd 语法,支持 start/管道),可等待结果或后台启动"""
+
+    MAX_OUTPUT = 8000
+
+    def run(self, command: str, background: bool = False, timeout: int = 30) -> str:
+        """运行一条系统命令并返回结果。
+
+        Args:
+            command: 要执行的命令,Windows cmd 语法,如 "dir"、"start notepad"、"ping -n 1 baidu.com"
+            background: True 则分离后台启动(等同 start),立即返回不等结果
+            timeout: 非后台模式下等待命令完成的最长秒数
+        """
+        command = command.strip()
+        if not command:
+            return "命令为空"
+
+        if background:
+            flags = 0
+            if sys.platform == "win32":
+                # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP:脱离当前进程树
+                flags = 0x00000008 | 0x00000200
+            try:
+                proc = subprocess.Popen(command, shell=True, creationflags=flags)
+                return f"已后台启动: {command} (PID {proc.pid})"
+            except Exception as e:
+                return f"后台启动失败: {e}"
+
+        try:
+            result = subprocess.run(
+                command, shell=True, capture_output=True,
+                timeout=max(1, int(timeout)),
+            )
+        except subprocess.TimeoutExpired:
+            return f"命令超时({timeout}s): {command}"
+        except Exception as e:
+            return f"命令执行失败: {e}"
+
+        out = _decode_output(result.stdout)
+        err = _decode_output(result.stderr)
+        text = out
+        if err:
+            text += ("\n" if text else "") + "[stderr] " + err
+        text = text.strip() or "(无输出)"
+        if len(text) > self.MAX_OUTPUT:
+            text = text[:self.MAX_OUTPUT] + "\n...(输出过长,已截断)"
+        return f"退出码 {result.returncode}\n{text}"
+
+
 class CurrentTime:
     """获取当前时间,可指定格式"""
 
@@ -206,6 +267,9 @@ class Write_file:
 class Ask_user:
     """向用户弹出输入框询问问题并等待回答"""
 
+    # 主线程桥:对话在工作线程运行时由窗口注入 callable(question, default) -> str
+    _ask_hook = None
+
     def run(self, question: str, default: str = "") -> str:
         """弹出输入框向用户提问,返回用户输入的内容;用户取消时返回提示。
 
@@ -213,6 +277,8 @@ class Ask_user:
             question: 要展示给用户的问题
             default: 输入框中的默认文本,可留空
         """
+        if Ask_user._ask_hook is not None:
+            return Ask_user._ask_hook(question, default)
         try:
             from PySide6.QtWidgets import QApplication, QInputDialog
         except ImportError:

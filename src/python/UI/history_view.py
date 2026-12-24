@@ -43,7 +43,7 @@ class HistoryWindow(QWidget):
         layout.setSpacing(10)
 
         self.tip = QLabel()
-        self.tip.setStyleSheet("color: #888888;")
+        self.tip.setStyleSheet("color: #a6adc8;")
         layout.addWidget(self.tip)
 
         self.text = QTextEdit()
