@@ -89,6 +89,7 @@ class Config():
             "walk_weight": 2,
             "sleep_after_s": 300,     # 无操作多少秒后入睡,0 为不睡
             "skin": "boc4",           # sprites 目录下的皮肤键
+            "auto_name": True,        # 名字跟随皮肤角色;False 用手动输入
         }
         # 回复气泡:停留时长与外观
         self.bubble = {

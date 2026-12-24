@@ -288,8 +288,16 @@ class SettingWindow(QWidget):
         self._section(layout, "悬浮窗设置")
 
         layout.addWidget(QLabel("助手名字："))
+        name_row = QHBoxLayout()
         self.name_line = QLineEdit(self.set.elf_name)
-        layout.addWidget(self.name_line)
+        name_row.addWidget(self.name_line, 1)
+        self.name_auto_check = QCheckBox("使用默认名字")
+        pet0 = self.set.pet if isinstance(self.set.pet, dict) else {}
+        self.name_auto_check.setChecked(bool(pet0.get("auto_name", True)))
+        self.name_auto_check.setToolTip("勾选后名字自动跟随皮肤角色;取消勾选可自定义")
+        self.name_auto_check.toggled.connect(self._sync_name_field)
+        name_row.addWidget(self.name_auto_check)
+        layout.addLayout(name_row)
 
         layout.addWidget(QLabel("悬浮窗层级："))
         self.layer_combo = NoWheelComboBox()
@@ -392,6 +400,7 @@ class SettingWindow(QWidget):
         idx = self.skin_combo.findData(cur)
         self.skin_combo.setCurrentIndex(idx if idx >= 0 else 0)
         self.skin_combo.currentIndexChanged.connect(self._update_skin_preview)
+        self.skin_combo.currentIndexChanged.connect(self._sync_name_field)
         skin_row.addWidget(self.skin_combo, 1)
         self.skin_open_btn = QPushButton("打开皮肤目录")
         self.skin_open_btn.clicked.connect(self.open_sprite_dir)
@@ -578,7 +587,23 @@ class SettingWindow(QWidget):
         if first is not None:
             first.setChecked(True)
 
+        self._sync_name_field()
         load_style(self)
+
+    def _sync_name_field(self, *_):
+        """按"使用默认名字"勾选状态同步名字输入框与提示。"""
+        auto = self.name_auto_check.isChecked()
+        skin = self._skins.get(self.skin_combo.currentData()) if self._skins else None
+        default = skin.char_name if skin else ""
+        self.name_auto_check.setText("使用默认名字" + (f"（{default}）" if default else ""))
+        if auto:
+            self.name_line.setEnabled(False)
+            self.name_line.setPlaceholderText(default or "该皮肤没有角色名信息")
+            if default:
+                self.name_line.setText(default)
+        else:
+            self.name_line.setEnabled(True)
+            self.name_line.setPlaceholderText("")
 
     def _update_skin_preview(self):
         """显示当前皮肤待机序列第一帧的缩略图。"""
@@ -677,12 +702,17 @@ class SettingWindow(QWidget):
         self.game_scan_btn.setEnabled(True)
         from pathlib import Path
 
+        from Services.skin import _load_char_names
+
+        names = _load_char_names(self.set.data_path)
         self._skinpacks = {Path(p).stem: str(p) for p in paths}
         self.char_combo.blockSignals(True)
         self.char_combo.clear()
         for stem in sorted(self._skinpacks):
-            self.char_combo.addItem(stem, stem)
+            cn = names.get(stem, "")
+            self.char_combo.addItem(f"{cn} ({stem})" if cn else stem, stem)
         self.char_combo.blockSignals(False)
+        self.char_combo.setEnabled(self.char_combo.count() > 0)
         self.skin_status.setText(f"找到 {len(paths)} 个角色皮肤包")
         if self.char_combo.count():
             self._on_char_selected(0)
@@ -720,10 +750,17 @@ class SettingWindow(QWidget):
     def _on_group_parsed(self, groups):
         self._group_cache = groups
         self.skin_slot_combo.clear()
-        for stem in groups:
+        # 槽位后缀 → 皮肤代号;角色名由当前选中的角色包决定
+        char_stem = self.char_combo.currentData() or ""
+        cn = self.char_combo.currentText().split(" (")[0] if char_stem else ""
+        # 同一皮肤有 build_(全尺寸)与小图版,优先列 build_ 版避免重复
+        stems = list(groups)
+        builds = [s for s in stems if s.startswith("build_")]
+        for stem in (builds or stems):
             slot = stem.split("_")[-1] if "_" in stem else stem
-            self.skin_slot_combo.addItem(f"{stem}  [{slot}]", stem)
-        self.skin_status.setText(f"{self.char_combo.currentData()}: {len(groups)} 套皮肤")
+            label = f"{cn} · {slot}" if cn and not cn.startswith("char_") else slot
+            self.skin_slot_combo.addItem(label, stem)
+        self.skin_status.setText(f"{char_stem}: {len(builds or stems)} 套皮肤")
 
     def import_skin(self):
         """把选中皮肤写出资源文件,并启动子进程渲染 idle/walk 帧序列。"""
@@ -759,10 +796,13 @@ class SettingWindow(QWidget):
             return
 
         root = Path(__file__).resolve().parents[3]
+        cn = self.char_combo.currentText().split(" (")[0]
+        slot = stem.split("_")[-1] if "_" in stem else stem
+        skin_label = (f"{cn} {slot}" if cn and not cn.startswith("char_") else stem).strip()
         common = [
             "--render-child", str(prefix), "--auto", "--key", key,
             "--roles", "idle,walk,default,sleep",
-            "--skin", stem, "--char", char_id,
+            "--skin", skin_label, "--char", char_id,
         ]
         if getattr(sys, "frozen", False):
             prog, args = sys.executable, common
@@ -890,7 +930,13 @@ class SettingWindow(QWidget):
 
     def save_settings(self):
         """把界面设置写回配置文件。"""
-        self.set.elf_name = self.name_line.text().strip() or self.set.elf_name
+        auto_name = self.name_auto_check.isChecked()
+        if auto_name:
+            skin = self._skins.get(self.skin_combo.currentData()) if self._skins else None
+            if skin and skin.char_name:
+                self.set.elf_name = skin.char_name
+        else:
+            self.set.elf_name = self.name_line.text().strip() or self.set.elf_name
         self.set.enable_user_memory = self.memory_check.isChecked()
         self.set.stream = self.stream_check.isChecked()
         self.set.window_layer = self.layer_combo.currentData()
@@ -904,6 +950,7 @@ class SettingWindow(QWidget):
             "idle_weight": int(self.idle_spin.value()),
             "walk_weight": int(self.walk_spin.value()),
             "sleep_after_s": int(self.sleep_spin.value()),
+            "auto_name": self.name_auto_check.isChecked(),
             "game_dir": self.game_dir_line.text().strip(),
         }
         if self._skins:

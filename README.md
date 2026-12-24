@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.5.1
+# Assistant 桌宠 V0.5.2
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.5.1`
+- 当前版本：`V0.5.2`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,13 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.5.2
+
+- 切换皮肤时助手名自动跟随角色中文名（`data/char_names.json`，471 干员映射，源自官方 character_table）
+- 设置新增"使用默认名字"勾选：勾上名字跟随皮肤；取消后可自定义且切皮肤不改名
+- 游戏导入列表可读化：角色包/皮肤槽位显示中文干员名，槽位只列 build 全尺寸版
+- 打包脚本随包复制 char_names.json
 
 ### V0.5.1
 

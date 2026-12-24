@@ -33,10 +33,28 @@ def _read_meta(d: Path) -> dict:
     return {}
 
 
+_CHAR_NAMES: dict = {}          # data_path -> {char_id: 中文名}
+
+
+def _load_char_names(data_path: str) -> dict:
+    """加载干员 ID→中文名映射(data/char_names.json),带缓存。"""
+    if data_path in _CHAR_NAMES:
+        return _CHAR_NAMES[data_path]
+    p = Path(data_path) / "char_names.json"
+    m = {}
+    if p.exists():
+        try:
+            m = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            m = {}
+    _CHAR_NAMES[data_path] = m
+    return m
+
+
 class SpriteSkin:
     """一套桌宠皮肤,持有各动作帧与渲染缓存,可在窗口间复用。"""
 
-    def __init__(self, key: str, dirs: dict):
+    def __init__(self, key: str, dirs: dict, char_names: dict | None = None):
         self.key = key
         self.dirs = dict(dirs)                      # 动作名 -> Path
         idle = self.dirs.get("idle") or next(iter(self.dirs.values()))
@@ -49,6 +67,10 @@ class SpriteSkin:
         self.facing = facing if facing in ("left", "right") else "left"
         self.name = str(meta.get("skin") or key)
         self.character = str(meta.get("character", ""))
+        # 角色中文名:优先 meta 显式指定,否则按 character ID 查表
+        self.char_name = str(meta.get("character_name", "")) or (
+            (char_names or {}).get(self.character, "")
+        )
         self._paths = {
             a: sorted(d.glob("frame_*.png")) for a, d in self.dirs.items()
         }
@@ -141,6 +163,7 @@ def discover_skins(data_path: str) -> dict:
     collected: dict = {}
     if not root.exists():
         return {}
+    char_names = _load_char_names(data_path)
     for d in sorted(root.glob("pet_*")):
         if not d.is_dir() or not any(d.glob("frame_*.png")):
             continue
@@ -151,4 +174,7 @@ def discover_skins(data_path: str) -> dict:
         key = suffix.lstrip("_") or "default"
         collected.setdefault(key, {})[anim] = d
     # idle 目录是主皮肤(缓存/元数据来源),没有 idle 的孤立动作目录跳过
-    return {k: SpriteSkin(k, dirs) for k, dirs in collected.items() if dirs.get("idle")}
+    return {
+        k: SpriteSkin(k, dirs, char_names)
+        for k, dirs in collected.items() if dirs.get("idle")
+    }

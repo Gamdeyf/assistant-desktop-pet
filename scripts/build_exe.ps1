@@ -50,6 +50,9 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $Root "data\config.json") -Destination $DataDir -Force
 Copy-Item -LiteralPath (Join-Path $Root "data\tools_instruction.txt") -Destination $DataDir -Force
 Copy-Item -LiteralPath (Join-Path $Root "data\ICO.png") -Destination $DataDir -Force
+if (Test-Path -LiteralPath (Join-Path $Root "data\char_names.json")) {
+    Copy-Item -LiteralPath (Join-Path $Root "data\char_names.json") -Destination $DataDir -Force
+}
 
 $SpriteSrc = Join-Path $Root "data\sprites\pet_idle_boc4"
 $SpriteDst = Join-Path $DataDir "sprites\pet_idle_boc4"

@@ -1,5 +1,5 @@
 {
-    "elf_name": "Skadi",
+    "elf_name": "逻各斯",
     "tool_instructions": "tools_instruction.txt",
     "memory_path": "memory.txt",
     "rag_db_path": "agent_rag.db",
@@ -63,6 +63,7 @@
         "idle_weight": 3,
         "walk_weight": 2,
         "sleep_after_s": 300,
+        "auto_name": true,
         "game_dir": "D:\\Program Files\\Arknights bilibili",
         "skin": "logos_sale21"
     },

@@ -431,6 +431,19 @@ class FloatingWindow(DraggableWindow):
                 self._sprite_timer.setInterval(interval)
         if hasattr(self, "pet_label"):
             self._update_pet()
+        # 按角色自动改精灵默认名字(设置里取消"使用默认名字"则不覆盖)
+        auto = True
+        if isinstance(self.config.pet, dict):
+            auto = bool(self.config.pet.get("auto_name", True))
+        if auto and skin.char_name and skin.char_name != self.config.elf_name:
+            self.config.elf_name = skin.char_name
+            self.elf.name = skin.char_name
+            try:
+                self.config.save()
+            except Exception:
+                pass
+            self.setWindowTitle(skin.char_name)
+            module.log_write(f"皮肤角色名生效: {skin.char_name}")
         module.log_write(f"切换皮肤 {skin}")
         return True
 
