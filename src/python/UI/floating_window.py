@@ -2,9 +2,7 @@ import ctypes
 import json
 import math
 import os
-import random
 import sys
-import threading
 import time
 from pathlib import Path
 
@@ -519,13 +517,10 @@ class FloatingWindow(DraggableWindow):
     # 随机走动
     # ------------------------------------------------------------------
     def _on_random_status(self):
-        """轮询随机状态(仅活跃状态期间);进入待机时随机选一种待机动作。"""
+        """轮询随机状态(仅活跃状态期间);待机固定用 Relax(idle)。"""
         if self.elf.status == Status.Sleeping:
             return
         self.elf.random_status()
-        if self.elf.status == Status.Idle and self._skin:
-            cands = [a for a in ("idle", "default") if self._skin.has(a)]
-            self._idle_anim = random.choice(cands) if cands else "idle"
 
     def _sleep_after_s(self) -> int:
         """闲置多少秒后入睡,0 表示不自动睡。"""
@@ -549,8 +544,7 @@ class FloatingWindow(DraggableWindow):
         if self.elf.status != Status.Sleeping:
             return
         self.elf.status = Status.Idle
-        cands = [a for a in ("idle", "default") if self._skin and self._skin.has(a)]
-        self._idle_anim = random.choice(cands) if cands else "idle"
+        self._idle_anim = "idle"
         module.log_write(f"已唤醒({reason})")
 
     def _current_anim(self) -> str:

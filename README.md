@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.5.5
+# Assistant 桌宠 V0.5.6
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.5.5`
+- 当前版本：`V0.5.6`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,13 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.5.6
+
+- 锚点改为 **idle 首帧视觉质心**(alpha 重心):两个朝向视觉重心都居中,换向观感平衡;锚点仅用于**水平对齐**,垂直保持图片原位,脚底紧贴输入框
+- 修复 Pillow `convert("A")` 对 RGBA 抛异常被静默吞掉、导致质心锚点一直回退到包围盒中心的隐藏 bug
+- 待机随机池移除 default(单帧静止),只用 Relax;清理 scripts/spine_render.py 历史副本
+- 两套皮肤全部动作重渲;布局微调(输入框/角色/气泡整体上提)
 
 ### V0.5.5
 

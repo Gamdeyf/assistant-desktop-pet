@@ -268,27 +268,16 @@ def render_skin(prefix: str | Path,
     if "idle" in role_frames:
         u = _union_of(role_frames["idle"])
         if u:
-            # 用 alpha 质心(面积加权重心)做基准:头发等单侧装饰会带偏
-            # 包围盒中心,导致镜像换向时身体看起来偏移;质心更贴近身体
+            # 锚点 = idle 首帧 alpha 质心(视觉重心):预览/换向时该帧
+            # 两个朝向都质心居中,画面整体观感平衡
             try:
                 import numpy as np
 
-                acc = None
-                for d in role_frames["idle"]:
-                    a = np.asarray(Image.open(io.BytesIO(d)).convert("A"),
-                                   dtype=np.uint8)
-                    m = (a > 128).astype(np.float32)
-                    acc = m if acc is None else acc + m
-                ys, xs = np.nonzero(acc)
+                a = np.asarray(Image.open(io.BytesIO(role_frames["idle"][0]))
+                               .convert("RGBA"))[:, :, 3]
+                ys, xs = np.nonzero(a > 128)
                 if len(xs):
-                    # 锚点 x 用躯干中段(身高 35%~65%)重心,实测换向位移最小:
-                    # 全图/下半身质心被裙摆流苏摆动带偏,头部带被发饰不对称干扰
-                    y0 = ys.min(); y1 = ys.max()
-                    band = (ys >= y0 + (y1 - y0) * 0.35) & (ys <= y0 + (y1 - y0) * 0.65)
-                    if band.any():
-                        rx = float(xs[band].mean())
-                    else:
-                        rx = float(xs.mean())
+                    rx = float(xs.mean())
                     ry = float(ys.mean())
                 else:
                     rx, ry = (u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0

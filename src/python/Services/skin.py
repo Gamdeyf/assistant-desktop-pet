@@ -187,9 +187,11 @@ class SpriteSkin:
             canvas = QPixmap(w, h)
             canvas.fill(Qt.GlobalColor.transparent)
             painter = QPainter(canvas)
+            # 锚点只管水平(翻转轴居中);垂直保持图片原位,
+            # 否则质心居中会把脚底抬高,与输入框之间出现空档
             painter.drawPixmap(
                 int(w / 2 - ax * scaled.width()),
-                int(h / 2 - ay * scaled.height()),
+                int((h - scaled.height()) / 2),
                 scaled,
             )
             painter.end()
