@@ -4,7 +4,7 @@
 
 #define MyAppName "Assistant 桌宠"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.6.4"
+  #define MyAppVersion "1.0.0"
 #endif
 #define MyAppExe "Assistant.exe"
 
