@@ -14,6 +14,8 @@ venv/
 # 大体积模型和录制数据
 models/
 !data/models/
+# 游戏原始提取资源(版权素材,仅本地使用,不入库)
+data/game_assets/
 data/recordings/
 data/screenshots/
 data/sprites/pet_idle/
