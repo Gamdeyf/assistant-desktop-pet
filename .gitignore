@@ -13,6 +13,7 @@ venv/
 
 # 大体积模型和录制数据
 models/
+!data/models/
 data/recordings/
 data/screenshots/
 data/sprites/pet_idle/

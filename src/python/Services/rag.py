@@ -1,7 +1,8 @@
 """基于 embedding 的本地向量库(RAG)
 
-- 文本用 Ollama 的 embedding 模型转成向量
-- 向量以二进制 BLOB 存入 SQLite
+- 嵌入统一走 OpenAI 兼容 /v1/embeddings,支持三种引擎:
+  ollama 服务 / 内置 llama-server(llama.cpp) / 远程 API
+- 向量以二进制 BLOB 存入 SQLite,检索按 dim 过滤(换模型不炸库)
 - 用 scope 区分记忆:user(用户画像)/ agent(经验能力)
 - 检索时按余弦相似度返回最相关的文本
 """
@@ -10,8 +11,9 @@ import math
 import os
 import sqlite3
 from contextlib import contextmanager
+from pathlib import Path
 
-import ollama
+import openai
 
 from Modules.ManualError import MemoryStoreError
 from Modules.Stream import Config, Module
@@ -63,12 +65,36 @@ class VectorStore:
             raise MemoryStoreError(f"初始化记忆库失败: {e}") from e
 
     # ---------- 向量化 ----------
+    def _client(self):
+        """按 rag_model.engine 构造 OpenAI 兼容客户端(llama 引擎会拉起子进程)。"""
+        rm = getattr(Config(), "rag_model", {}) or {}
+        engine = rm.get("engine", "ollama")
+        if engine == "llama":
+            from Services.llama_server import get_manager
+            mgr = get_manager()
+            name = rm.get("name") or self.model
+            gguf = mgr.resolve_gguf(name) or Path(mgr.program_path) / "data" / "models" / name
+            base = mgr.ensure("embed", gguf)
+            self.model = name
+            return openai.OpenAI(api_key="none", base_url=base,
+                                 timeout=60, max_retries=0)
+        if engine == "remote":
+            return openai.OpenAI(api_key=rm.get("api_key") or "none",
+                                 base_url=rm.get("url") or "",
+                                 timeout=60, max_retries=0)
+        # 默认 ollama 服务
+        return openai.OpenAI(api_key="ollama",
+                             base_url="http://localhost:11434/v1",
+                             timeout=60, max_retries=0)
+
     def embed(self, text: str) -> list[float]:
         try:
-            # 短超时 + 常驻:嵌入模型仅几百 MB,避免每次冷加载拖慢对话
-            client = ollama.Client(timeout=15)
-            result = client.embed(model=self.model, input=text, keep_alive="-1s")
-            return result["embeddings"][0]
+            rm = getattr(Config(), "rag_model", {}) or {}
+            # llama-server 用 GGUF 文件名(去扩展名)作为模型别名
+            model_id = Path(self.model).stem if rm.get("engine") == "llama" else self.model
+            client = self._client()
+            result = client.embeddings.create(model=model_id, input=[text])
+            return list(result.data[0].embedding)
         except Exception as e:
             module.log_write(f"Embedding 失败: {e}")
             raise MemoryStoreError(f"Embedding 失败: {e}") from e
@@ -169,8 +195,10 @@ class VectorStore:
         qn = math.sqrt(sum(x * x for x in q)) or 1.0
 
         with self._open() as conn:
+            # 按维度过滤:更换嵌入模型后旧维度向量自动不参与检索
             rows = conn.execute(
-                "SELECT text, vector FROM memories WHERE scope = ?", (scope,)
+                "SELECT text, vector FROM memories WHERE scope = ? AND dim = ?",
+                (scope, len(q)),
             ).fetchall()
 
         scored = []

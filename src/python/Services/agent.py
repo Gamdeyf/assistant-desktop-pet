@@ -4,6 +4,7 @@ import inspect
 import json
 import pkgutil
 import re
+from pathlib import Path
 
 import openai
 
@@ -38,14 +39,17 @@ class Agent():
         # 已注册的工具: name -> {"func", "definition"}
         self._tools: dict[str, dict] = {}
 
+        # 引擎: ollama 服务 / llama 内置 / remote 远程
+        self.engine = model.get("engine") or ("ollama" if self.local else "remote")
         # 本地 Ollama 走 OpenAI 兼容端点,复用同一个客户端
+        # (engine=llama 时 base_url 在首次请求时由 _sync_client 惰性确定)
         base_url = "http://localhost:11434/v1" if self.local else self.url
         # OpenAI SDK 要求 api_key 非空;本地用占位,不写回配置
         self._client = openai.OpenAI(
             api_key=self.api_key or "ollama", base_url=base_url,
             timeout=self.request_timeout, max_retries=0,
         )
-        module.log_write(f"初始化模型 {self.model} local={self.local}")
+        module.log_write(f"初始化模型 {self.model} local={self.local} engine={self.engine}")
 
         # 内置工具:用户记忆可由配置关闭,agent 记忆始终可用
         if self.context.enable_user_memory:
@@ -90,6 +94,7 @@ class Agent():
         self.max_tool_rounds = max(1, int(chat.get("max_tool_rounds", 8)))
         self.keep_alive = str(chat.get("keep_alive", "") or "")
         self.request_timeout = float(chat.get("request_timeout", 180) or 180)
+        self.engine = model.get("engine") or ("ollama" if self.local else "remote")
         self.context.enable_user_memory = config.enable_user_memory
 
         base_url = "http://localhost:11434/v1" if self.local else self.url
@@ -99,7 +104,7 @@ class Agent():
         )
 
         self.context.reload_config()
-        module.log_write(f"刷新模型配置 {self.model} local={self.local}")
+        module.log_write(f"刷新模型配置 {self.model} local={self.local} engine={self.engine}")
 
     # ------------------------------------------------------------------
     # 工具注册
@@ -303,13 +308,31 @@ class Agent():
         messages.extend(self.context.history)
         return messages
 
+    def _sync_client(self):
+        """按引擎解析 base_url;内置引擎在此拉起 llama-server(阻塞加载,
+        仅在工作线程的首次请求时触发,不影响 UI)。"""
+        if self.engine == "llama":
+            from Services.llama_server import get_manager
+            mgr = get_manager()
+            gguf = mgr.resolve_gguf(self.model)
+            if gguf is None:
+                raise ModelCallError(
+                    f"内置引擎缺少模型: {self.model}(请放入 data/models)")
+            self._client.base_url = mgr.ensure("chat", gguf)
+        elif self.engine == "ollama":
+            self._client.base_url = "http://localhost:11434/v1"
+        elif self.url:
+            self._client.base_url = self.url
+
     def _create(self, messages: list, stream: bool = False):
+        self._sync_client()
         extra = dict(self.extra_body or {})
         # 配置了驻留时间就透传给 ollama(远程 OpenAI 兼容端点会忽略该字段)
         if self.keep_alive:
             extra["keep_alive"] = self.keep_alive
         kwargs = {
-            "model": self.model,
+            # llama-server 按别名匹配(文件名去扩展名)
+            "model": Path(self.model).stem if self.engine == "llama" else self.model,
             "messages": messages,
             "reasoning_effort": self.reasoning_effort,
             "extra_body": extra,

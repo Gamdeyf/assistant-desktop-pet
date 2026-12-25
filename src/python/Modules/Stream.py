@@ -56,12 +56,16 @@ class Config():
         self.enable_user_memory = True
 
         self.rag_model = {
+            # engine: "ollama" | "llama"(内置 llama-server) | "remote"
+            "engine": "llama",
             "local": True,
             "url": "",
             "api_key": "",
-            "name": "qwen3-embedding:0.6b",
+            # 内置引擎时填 data/models 下的 GGUF 文件名
+            "name": "bge-base-zh-v1.5-q8_0.gguf",
         }
         self.agent_model = {
+            "engine": "ollama",
             "local": True,
             "url": "",
             "api_key": "",
@@ -73,6 +77,16 @@ class Config():
                 "api_key": "",
                 "name": "",
             },
+        }
+        # 高级模式:展开历史摘要/记忆嵌入等各环节模型单独配置
+        self.advanced_models = False
+        # 历史摘要模型,name 留空表示跟随主对话模型
+        self.summary_model = {
+            "engine": "ollama",
+            "local": True,
+            "url": "",
+            "api_key": "",
+            "name": "",
         }
         self.stream = True
         self.window = {"x_ratio": 0.1, "y_ratio": 0.1, "size": 200}

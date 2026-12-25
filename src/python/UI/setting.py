@@ -1,5 +1,7 @@
 import os
+import shutil
 import sys
+from pathlib import Path
 
 # 支持直接从 UI 目录运行:把包根(src/python)加入 sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QLineEdit,
     QCheckBox,
+    QRadioButton,
     QScrollArea,
     QLabel,
     QFrame,
@@ -82,9 +85,10 @@ class ListWorker(QThread):
 
 
 class ModelSection(QWidget):
-    """模型设置区块:是否本地、模型名、URL、Key,自动联动显隐。
+    """模型设置区块:引擎三选一(Ollama 服务 / 内置 llama.cpp / 远程 API)。
 
-    with_cloud=True 时,选择本地模型后会多出"配合云端模型"选项及云端设置。
+    with_cloud=True 时,本地类引擎(ollama/内置)可勾选"配合云端模型"。
+    内置引擎从 data/models 选 GGUF,支持导入用户自己的 GGUF 文件。
     """
 
     def __init__(self, model: dict, with_cloud: bool = False, parent=None):
@@ -96,18 +100,47 @@ class ModelSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self.local = QCheckBox("是否是ollama本地模型")
-        self.local.setChecked(model.get("local", model.get("url") == "local"))
-        layout.addWidget(self.local)
+        # 引擎选择(旧配置无 engine 字段时由 local/url 推导)
+        engine = model.get("engine") or (
+            "ollama" if model.get("local", model.get("url") == "local") else "remote")
+        engine_row = QHBoxLayout()
+        engine_row.addWidget(QLabel("推理引擎:"))
+        self.rb_ollama = QRadioButton("Ollama 服务")
+        self.rb_llama = QRadioButton("内置 llama.cpp")
+        self.rb_remote = QRadioButton("远程 API")
+        for rb, val in ((self.rb_ollama, "ollama"),
+                        (self.rb_llama, "llama"),
+                        (self.rb_remote, "remote")):
+            rb.setProperty("engine", val)
+            rb.toggled.connect(self._update)
+            engine_row.addWidget(rb)
+        engine_row.addStretch(1)
+        layout.addLayout(engine_row)
+        {"ollama": self.rb_ollama, "llama": self.rb_llama,
+         "remote": self.rb_remote}.get(engine, self.rb_ollama).setChecked(True)
 
         self.tip = QLabel()
         self.tip.setWordWrap(True)
         self.tip.setStyleSheet("color: #a6adc8;")
         layout.addWidget(self.tip)
 
-        layout.addWidget(QLabel("模型名称："))
+        # ollama/remote:模型名输入
+        self.name_label = QLabel("模型名称：")
+        layout.addWidget(self.name_label)
         self.name_line = QLineEdit(model.get("name", ""))
         layout.addWidget(self.name_line)
+
+        # llama:GGUF 下拉 + 导入按钮
+        self.gguf_label = QLabel("模型文件(data/models)：")
+        layout.addWidget(self.gguf_label)
+        gguf_row = QHBoxLayout()
+        self.gguf_combo = NoWheelComboBox()
+        gguf_row.addWidget(self.gguf_combo, 1)
+        self.import_btn = QPushButton("导入 GGUF…")
+        self.import_btn.clicked.connect(self._import_gguf)
+        gguf_row.addWidget(self.import_btn)
+        layout.addLayout(gguf_row)
+        self._refresh_ggufs(model.get("name", ""))
 
         self.url_label = QLabel("API地址：")
         layout.addWidget(self.url_label)
@@ -144,7 +177,7 @@ class ModelSection(QWidget):
         self.cloud_key_line.setPlaceholderText("云端模型的 API Key")
         layout.addWidget(self.cloud_key_line)
 
-        # 有值就显示(过滤旧版占位 local/ollama);本地时也保留值,避免保存时覆盖
+        # 有值就显示(过滤旧版占位 local/ollama);保留值避免保存时覆盖
         url = model.get("url", "")
         key = model.get("api_key", "")
         if url and url != "local":
@@ -152,25 +185,85 @@ class ModelSection(QWidget):
         if key and key != "ollama":
             self.key_line.setText(key)
 
-        self.local.toggled.connect(self._update)
         self.cloud_check.toggled.connect(self._update_cloud)
-        self._update(self.local.isChecked())
+        self._update(True)
 
-    def _update(self, is_local: bool):
-        visible = not is_local
+    def _current_engine(self) -> str:
+        for rb in (self.rb_ollama, self.rb_llama, self.rb_remote):
+            if rb.isChecked():
+                return rb.property("engine")
+        return "ollama"
+
+    def _models_dir(self) -> Path:
+        return Path(Config().data_path) / "models"
+
+    def _refresh_ggufs(self, select: str = ""):
+        """列出 data/models 下的 GGUF(名称 + 体积)。"""
+        self.gguf_combo.clear()
+        d = self._models_dir()
+        files = sorted(d.glob("*.gguf")) if d.exists() else []
+        for f in files:
+            size = f.stat().st_size / 1e6
+            self.gguf_combo.addItem(f"{f.name}  ({size:.0f} MB)", f.name)
+        if select:
+            idx = self.gguf_combo.findData(select)
+            if idx < 0:
+                # 大文件按绝对路径引用
+                self.gguf_combo.addItem(Path(select).name, select)
+                idx = self.gguf_combo.count() - 1
+            self.gguf_combo.setCurrentIndex(idx)
+
+    def _import_gguf(self):
+        """导入用户 GGUF:小文件复制到 data/models,大文件按原路径引用。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择 GGUF 模型文件", "", "GGUF 文件 (*.gguf)")
+        if not path:
+            return
+        src = Path(path)
+        d = self._models_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        if src.parent == d:
+            target = src
+        elif src.stat().st_size > 500 * 1024 * 1024:
+            # 超过 500MB 不复制,直接引用原路径,避免长时间卡顿
+            target = src
+            QMessageBox.information(
+                self, "已引用原文件",
+                f"文件较大,未复制。\n请保持该路径不变:\n{src}")
+        else:
+            target = d / src.name
+            if not target.exists():
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                try:
+                    shutil.copy2(src, target)
+                finally:
+                    QApplication.restoreOverrideCursor()
+        self._refresh_ggufs(str(target))
+        module.log_write(f"导入 GGUF: {target}")
+
+    def _update(self, _checked: bool):
+        if not hasattr(self, "name_label"):
+            return  # 构造期间 radio 初始状态触发的信号
+        engine = self._current_engine()
+        is_remote = engine == "remote"
+        is_llama = engine == "llama"
+        for w in (self.name_label, self.name_line):
+            w.setVisible(not is_llama)
+        for w in (self.gguf_label, self.gguf_combo, self.import_btn):
+            w.setVisible(is_llama)
         for w in (self.url_label, self.url_line, self.key_label, self.key_line):
-            w.setVisible(visible)
-        self.tip.setText(
-            "本地模型:无需填写 API 地址和 Key"
-            if is_local
-            else "远程模型:请填写 API 地址和 Key"
-        )
-        # 只有允许配合云端且选择了本地模型时才出现云端选项
-        self.cloud_check.setVisible(self.with_cloud and is_local)
+            w.setVisible(is_remote)
+        self.tip.setText({
+            "ollama": "Ollama 服务:模型名与 `ollama list` 一致,无需地址和 Key",
+            "llama": "内置 llama.cpp:选择 data/models 下的 GGUF,或导入你自己的模型文件",
+            "remote": "远程 API:请填写 OpenAI 兼容的 API 地址和 Key",
+        }[engine])
+        # 云端求助仅对本地类引擎有意义
+        self.cloud_check.setVisible(self.with_cloud and not is_remote)
         self._update_cloud(self.cloud_check.isChecked())
 
     def _update_cloud(self, enabled: bool):
-        visible = self.with_cloud and self.local.isChecked() and enabled
+        visible = self.with_cloud and self._current_engine() != "remote" and enabled
         for w in (
             self.cloud_name_label,
             self.cloud_name_line,
@@ -183,11 +276,16 @@ class ModelSection(QWidget):
 
     def value(self) -> dict:
         """导出为配置里的 model 字典;本地时也保留地址/Key,避免覆盖。"""
+        engine = self._current_engine()
+        name = (self.gguf_combo.currentData() or "") if engine == "llama" \
+            else self.name_line.text().strip()
         data = {
-            "local": self.local.isChecked(),
+            "engine": engine,
+            # local 字段保留兼容旧配置读取路径
+            "local": engine != "remote",
             "url": self.url_line.text().strip(),
             "api_key": self.key_line.text().strip(),
-            "name": self.name_line.text().strip(),
+            "name": name,
         }
         if self.with_cloud:
             data["cloud"] = {
@@ -507,11 +605,17 @@ class SettingWindow(QWidget):
             ("默认(5分钟)", ""),
             ("用完立即卸载", "0"),
             ("30分钟", "30m"),
+            ("45分钟", "45m"),
             ("1小时", "1h"),
-            ("常驻内存", "-1"),
+            ("常驻内存", "-1s"),
         ]:
             self.keepalive_combo.addItem(text, value)
-        ka_idx = self.keepalive_combo.findData(str(chat.get("keep_alive", "") or ""))
+        ka_val = str(chat.get("keep_alive", "") or "")
+        ka_idx = self.keepalive_combo.findData(ka_val)
+        if ka_idx < 0 and ka_val:
+            # 配置里的自定义值(如 "45m")追加为选项,避免保存时被重置
+            self.keepalive_combo.addItem(f"自定义({ka_val})", ka_val)
+            ka_idx = self.keepalive_combo.findData(ka_val)
         self.keepalive_combo.setCurrentIndex(ka_idx if ka_idx >= 0 else 0)
         chat_grid.addWidget(self.keepalive_combo, 1, 3)
         layout.addLayout(chat_grid)
@@ -528,17 +632,32 @@ class SettingWindow(QWidget):
 
         # Agent 模型(导航锚点:模型设置)
         layout.addWidget(QLabel(""))
-        model_head = QLabel("Agent模型：")
+        self.advanced_check = QCheckBox("高级模式(展开各环节使用的模型,可单独更换)")
+        self.advanced_check.setChecked(bool(self.set.advanced_models))
+        layout.addWidget(self.advanced_check)
+        model_head = QLabel("主对话模型：")
         layout.addWidget(model_head)
         self._anchors["模型设置"] = model_head
         self.agent_section = ModelSection(self.set.agent_model, with_cloud=True)
         layout.addWidget(self.agent_section)
 
-        # RAG 模型(与 Agent 完全相同的设置结构)
+        # 历史摘要模型(仅高级模式展开)
         layout.addWidget(QLabel(""))
-        layout.addWidget(QLabel("RAG模型："))
+        self.summary_head = QLabel("历史摘要模型：")
+        layout.addWidget(self.summary_head)
+        self.summary_section = ModelSection(self.set.summary_model)
+        self.summary_section.name_line.setPlaceholderText("留空则跟随主对话模型")
+        layout.addWidget(self.summary_section)
+
+        # RAG 模型(仅高级模式展开)
+        layout.addWidget(QLabel(""))
+        self.rag_head = QLabel("记忆嵌入模型：")
+        layout.addWidget(self.rag_head)
         self.rag_section = ModelSection(self.set.rag_model)
         layout.addWidget(self.rag_section)
+
+        self.advanced_check.toggled.connect(self._apply_advanced_models)
+        self._apply_advanced_models(self.advanced_check.isChecked())
 
         # 初始化滑块范围与默认宽度(先设范围再设值,避免被旧范围截断)
         low, high = Elf.MODE_RANGES[init_mode]
@@ -892,6 +1011,12 @@ class SettingWindow(QWidget):
         self.layout_btn.setEnabled(mode == "large")
         self.layout_btn.setToolTip("" if mode == "large" else "仅大窗口模式可编辑页面布局")
 
+    def _apply_advanced_models(self, on: bool):
+        """高级模式开关:展开/收起历史摘要与记忆嵌入模型区块。"""
+        for w in (self.summary_head, self.summary_section,
+                  self.rag_head, self.rag_section):
+            w.setVisible(on)
+
     def save_settings(self):
         """把界面设置写回配置文件。"""
         auto_name = self.name_auto_check.isChecked()
@@ -924,8 +1049,13 @@ class SettingWindow(QWidget):
             "history_keep": int(self.keep_spin.value()),
             "max_tool_rounds": int(self.rounds_spin.value()),
             "keep_alive": self.keepalive_combo.currentData() or "",
+            "request_timeout": self.set.chat.get("request_timeout", 180),
+            "stream_hide_s": self.set.chat.get("stream_hide_s", 10),
+            "reply_hide_s": self.set.chat.get("reply_hide_s", 30),
         }
+        self.set.advanced_models = self.advanced_check.isChecked()
         self.set.agent_model = self.agent_section.value()
+        self.set.summary_model = self.summary_section.value()
         self.set.rag_model = self.rag_section.value()
         try:
             self.set.save()

@@ -10,7 +10,7 @@ from Services.service import Agent, Elf
 from UI.floating_window import FloatingWindow
 from UI.tray import TrayManager
 
-__version__ = "0.5.8"
+__version__ = "0.6.0"
 module = Module("Assistant")
 
 
@@ -40,7 +40,11 @@ def main():
     window.show()
     module.log_write("主窗口和系统托盘已创建")
 
-    # 5. 进入事件循环
+    # 5. 退出时清理内置 llama-server 子进程
+    from Services.llama_server import get_manager
+    app.aboutToQuit.connect(get_manager().shutdown)
+
+    # 6. 进入事件循环
     sys.exit(app.exec())
 
 

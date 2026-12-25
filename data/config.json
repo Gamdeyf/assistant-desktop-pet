@@ -5,12 +5,14 @@
     "rag_db_path": "agent_rag.db",
     "enable_user_memory": true,
     "rag_model": {
+        "engine": "llama",
         "local": true,
         "url": "",
         "api_key": "",
-        "name": "qwen3-embedding:0.6b"
+        "name": "bge-base-zh-v1.5-q8_0.gguf"
     },
     "agent_model": {
+        "engine": "ollama",
         "local": true,
         "url": "",
         "api_key": "",
@@ -21,6 +23,14 @@
             "api_key": "",
             "name": ""
         }
+    },
+    "advanced_models": true,
+    "summary_model": {
+        "engine": "ollama",
+        "local": true,
+        "url": "",
+        "api_key": "",
+        "name": ""
     },
     "stream": true,
     "window": {
@@ -81,6 +91,9 @@
         "summary_trigger": 20,
         "history_keep": 6,
         "max_tool_rounds": 8,
-        "keep_alive": ""
+        "keep_alive": "45m",
+        "request_timeout": 300,
+        "stream_hide_s": 40,
+        "reply_hide_s": 60
     }
 }

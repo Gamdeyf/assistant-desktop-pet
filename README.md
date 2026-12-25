@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.5.8
+# Assistant 桌宠 V0.6.0
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.5.8`
+- 当前版本：`V0.6.0`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,15 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.6.0
+
+- **内置 llama.cpp 引擎**：`bin/llama/llama-server.exe`（Vulkan 版 b13368，~40MB，兼容各代 N/A 卡）随程序分发；主对话/历史摘要/记忆嵌入三个环节可**独立选择引擎**（Ollama 服务 / 内置 llama.cpp / 远程 API）
+- 内置 `bge-base-zh-v1.5-q8_0.gguf`（105MB）作为默认嵌入模型：热嵌入 0.06s、显存占用比 ollama qwen3-embedding 低一个量级；向量检索按 dim 过滤，换嵌入模型不炸库
+- 用户可自助**导入任意 GGUF**（设置→导入 GGUF…；>500MB 按原路径引用不复制）
+- 嵌入/摘要统一走 OpenAI 兼容接口，不再依赖 ollama python 库
+- 模型加载在工作线程首次请求时惰性触发，不阻塞 UI；程序退出自动清理子进程
+- 修复设置保存丢失 `request_timeout`/气泡停留时间/自定义驻留值的问题
 
 ### V0.5.8
 
