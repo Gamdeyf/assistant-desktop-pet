@@ -77,6 +77,7 @@ class SpriteSkin:
         # 每动作画布的锚点比例(角色中心对齐基准),缺省居中
         self._anchors = {}
         self._ratios = {}
+        self._sizes = {}
         for a, d in self.dirs.items():
             meta = _read_meta(d)
             anc = meta.get("anchor")
@@ -87,11 +88,12 @@ class SpriteSkin:
                     self._anchors[a] = (0.5, 0.5)
             else:
                 self._anchors[a] = (0.5, 0.5)
-            # 每动作画布宽高比(sleep 等横构图需单独适配)
+            # 每动作画布宽高比与像素尺寸(sleep 等横构图需单独适配)
             try:
                 mw, mh = float(meta.get("width") or 0), float(meta.get("height") or 0)
                 if mw > 0 and mh > 0:
                     self._ratios[a] = mw / mh
+                    self._sizes[a] = (int(mw), int(mh))
             except (TypeError, ValueError):
                 pass
         self._cache: dict[tuple, list] = {}
@@ -106,6 +108,10 @@ class SpriteSkin:
     def anim_ratio(self, anim: str) -> float:
         """指定动作的画布宽高比;无记录时回退 idle。"""
         return self._ratios.get(anim) or self._ratios.get("idle") or self.ratio
+
+    def size_of(self, anim: str):
+        """指定动作画布像素尺寸 (w, h);无记录返回 None。"""
+        return self._sizes.get(anim)
 
     def available_anims(self) -> list:
         return [a for a in ANIMS if self.has(a)]

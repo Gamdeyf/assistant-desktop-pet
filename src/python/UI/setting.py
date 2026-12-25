@@ -141,10 +141,12 @@ class ModelSection(QWidget):
 
     gguf_changed = Signal()
 
-    def __init__(self, model: dict, with_cloud: bool = False, parent=None):
+    def __init__(self, model: dict, with_cloud: bool = False,
+                 allow_import: bool = True, parent=None):
         super().__init__(parent)
 
         self.with_cloud = with_cloud
+        self.allow_import = allow_import
         cloud = model.get("cloud", {}) or {}
 
         layout = QVBoxLayout(self)
@@ -279,8 +281,9 @@ class ModelSection(QWidget):
         is_llama = engine == "llama"
         for w in (self.name_label, self.name_line):
             w.setVisible(not is_llama)
-        for w in (self.gguf_label, self.gguf_combo, self.import_btn):
+        for w in (self.gguf_label, self.gguf_combo):
             w.setVisible(is_llama)
+        self.import_btn.setVisible(is_llama and self.allow_import)
         for w in (self.url_label, self.url_line, self.key_label, self.key_line):
             w.setVisible(is_remote)
         self.tip.setText({
@@ -794,7 +797,8 @@ class SettingWindow(QWidget):
         layout.addWidget(QLabel(""))
         self.rag_head = QLabel("记忆嵌入模型：")
         layout.addWidget(self.rag_head)
-        self.rag_section = ModelSection(self.set.rag_model)
+        # 嵌入模型固定用内置 bge,不提供导入(统一走下方模型管理面板)
+        self.rag_section = ModelSection(self.set.rag_model, allow_import=False)
         layout.addWidget(self.rag_section)
 
         # 内置引擎 GGUF 模型管理(独立区块,始终可见)
@@ -807,11 +811,6 @@ class SettingWindow(QWidget):
 
         self.advanced_check.toggled.connect(self._apply_advanced_models)
         self._apply_advanced_models(self.advanced_check.isChecked())
-
-    def _refresh_gguf_sections(self):
-        """模型文件增删后,同步各引擎区块的下拉列表(保留当前选择)。"""
-        for sec in (self.agent_section, self.summary_section, self.rag_section):
-            sec._refresh_ggufs(sec.gguf_combo.currentData() or sec.name_line.text().strip())
 
         # 初始化滑块范围与默认宽度(先设范围再设值,避免被旧范围截断)
         low, high = Elf.MODE_RANGES[init_mode]
@@ -826,6 +825,11 @@ class SettingWindow(QWidget):
 
         self._sync_name_field()
         load_style(self)
+
+    def _refresh_gguf_sections(self):
+        """模型文件增删后,同步各引擎区块的下拉列表(保留当前选择)。"""
+        for sec in (self.agent_section, self.summary_section, self.rag_section):
+            sec._refresh_ggufs(sec.gguf_combo.currentData() or sec.name_line.text().strip())
 
     def _sync_name_field(self, *_):
         """按"使用默认名字"勾选状态同步名字输入框与提示。"""
@@ -1184,7 +1188,11 @@ class SettingWindow(QWidget):
         self.set.stream = self.stream_check.isChecked()
         self.set.window_layer = self.layer_combo.currentData()
         self.set.reasoning_effort = self.effort_combo.currentData()
-        self.set.window["size"] = self.size_slider.value()
+        # 防御:滑块值异常(0/未初始化)时保留原尺寸,避免窗口塌缩
+        size = int(self.size_slider.value())
+        if size <= 0:
+            size = int(self.set.window.get("size") or 420)
+        self.set.window["size"] = size
         self.set.window["mode"] = self.mode_combo.currentData()
         self.set.pet = {
             "walk_enabled": self.walk_check.isChecked(),

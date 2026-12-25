@@ -324,9 +324,23 @@ class FloatingWindow(DraggableWindow):
             new_h = max(1, rect.height())
             new_w = max(1, round(new_h * ratio))
         else:
-            # 宽度受限:横构图(ratio>1)允许横向扩展到整个窗口宽度,
-            # 躺姿角色不再被竖格子挤小
-            base_w = w if ratio > 1.0 else rect.width()
+            # 宽度受限:横构图(ratio>1,如 sleep)按"与站立同比例"扩展——
+            # 先算站立时的显示宽,再按画布像素宽之比放大,角色躺下不变大小,
+            # 且不超过窗口宽度
+            if ratio > 1.0 and skin is not None:
+                idle_ratio = skin.anim_ratio("idle") or 1.0
+                if current > idle_ratio:
+                    idle_w = round(rect.height() * idle_ratio)
+                else:
+                    idle_w = rect.width()
+                s_w = (skin.size_of(getattr(self, "_anim_name", "idle")) or (0, 0))[0]
+                i_w = (skin.size_of("idle") or (0, 0))[0]
+                if s_w and i_w:
+                    base_w = min(w, max(rect.width(), round(idle_w * s_w / i_w)))
+                else:
+                    base_w = min(w, int(rect.width() * 1.5))
+            else:
+                base_w = rect.width()
             new_w = max(1, min(base_w, round(rect.height() * ratio)))
             new_h = max(1, round(new_w / ratio))
 

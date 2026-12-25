@@ -170,6 +170,15 @@ class Config():
             self.save()
         except ConfigError:
             pass
+        # 数值健全性兜底:窗口尺寸非法(0/负数)会让布局塌缩
+        try:
+            if int(self.window.get("size", 420)) <= 0:
+                module.log_write("window.size 非法,重置为 420")
+                self.window["size"] = 420
+                self.save()
+        except (TypeError, ValueError):
+            self.window["size"] = 420
+            self.save()
         return self
 
 
