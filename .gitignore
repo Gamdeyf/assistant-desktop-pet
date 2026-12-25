@@ -26,8 +26,9 @@ data/history.json
 data/log.txt
 data/memory.txt
 
-# 个人开发笔记,不入库
+# 个人开发笔记与文档,不入库
 tips.txt
+docs/
 
 # 打包产物
 build/
