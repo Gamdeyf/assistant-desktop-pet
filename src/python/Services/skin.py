@@ -1,13 +1,13 @@
 """桌宠皮肤:Spine 渲染帧序列目录的面向对象封装。
 
-一个皮肤 = 若干动作帧目录(pet_<动作>_<键>)+ meta 约定,负责:
+一个皮肤 = 一个角色目录,内含若干动作子目录,负责:
 - 元数据(fps、原生朝向、显示名、宽高比)
 - 各动作帧路径(缺失动作自动回退 idle)
 - 缩放/镜像后的 QPixmap 缓存(按 动作×朝向×尺寸)
 
-目录约定: data/sprites/pet_idle[_键] 必需,其余动作可选:
-    pet_walk / pet_default / pet_sleep / pet_sit / pet_special / pet_interact
-新增皮肤丢目录即可被 discover_skins 发现。
+目录约定: data/sprites/<角色键>/idle 必需,其余动作子目录可选:
+    walk / default / sleep / sit / special / interact
+新增皮肤丢 data/sprites/<新角色键>/idle 目录即可被 discover_skins 发现。
 """
 import json
 import re
@@ -222,34 +222,30 @@ class SpriteSkin:
         return f"<SpriteSkin {self.key} {counts} facing={self.facing} fps={self.fps}>"
 
 
-def _split_dir_name(name: str):
-    """解析帧目录名:返回 (动作, 皮肤后缀) 或 None。"""
-    m = re.fullmatch(r"pet_(idle|walk|default|sleep|sit|special|interact)(_.+)?", name)
-    if m:
-        return m.group(1), (m.group(2) or "")
-    if name == "pet_idle":
-        return "idle", ""
-    return None
-
-
 def discover_skins(data_path: str) -> dict:
-    """扫描 sprites 目录,返回 {皮肤键: SpriteSkin}。"""
+    """扫描 sprites 目录,返回 {皮肤键: SpriteSkin}。
+
+    目录约定: data/sprites/<角色键>/<动作>/frame_*.png + meta.json
+    例: data/sprites/logos_sale21/idle/
+    """
     root = Path(data_path) / "sprites"
     collected: dict = {}
     if not root.exists():
         return {}
     char_names = _load_char_names(data_path)
-    for d in sorted(root.glob("pet_*")):
-        if not d.is_dir() or not any(d.glob("frame_*.png")):
+    anim_re = re.compile(r"idle|walk|default|sleep|sit|special|interact")
+    for kd in sorted(root.iterdir()):
+        if not kd.is_dir():
             continue
-        parsed = _split_dir_name(d.name)
-        if not parsed:
-            continue
-        anim, suffix = parsed
-        key = suffix.lstrip("_") or "default"
-        collected.setdefault(key, {})[anim] = d
-    # idle 目录是主皮肤(缓存/元数据来源),没有 idle 的孤立动作目录跳过
+        dirs = {}
+        for ad in sorted(kd.iterdir()):
+            if ad.is_dir() and anim_re.fullmatch(ad.name) and any(
+                    ad.glob("frame_*.png")):
+                dirs[ad.name] = ad
+        # idle 是主动作(缓存/元数据来源),缺 idle 的角色目录跳过
+        if dirs.get("idle"):
+            collected[kd.name] = dirs
     return {
         k: SpriteSkin(k, dirs, char_names)
-        for k, dirs in collected.items() if dirs.get("idle")
+        for k, dirs in collected.items()
     }

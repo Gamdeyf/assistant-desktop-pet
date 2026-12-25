@@ -331,7 +331,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--walk-out")
     ap.add_argument("--auto", action="store_true", help="自动按角色映射动画,配合 --key/--roles")
-    ap.add_argument("--key", help="皮肤键名,输出到 data/sprites/pet_<角色>_<键>")
+    ap.add_argument("--key", help="皮肤键名,输出到 data/sprites/<键>/<动作>")
     ap.add_argument("--roles", default="idle,walk", help="auto 模式渲染的角色集合")
     ap.add_argument("--hide", nargs="*", default=[])
     ap.add_argument("--skin", default="")
@@ -348,7 +348,7 @@ def main():
         if not args.key:
             sys.exit("--auto 需要 --key")
         sprites = ROOT / "data" / "sprites"
-        outs = {r.strip(): str(sprites / f"pet_{r.strip()}_{args.key}")
+        outs = {r.strip(): str(sprites / args.key / r.strip())
                 for r in args.roles.split(",") if r.strip() in ANIM_CANDIDATES}
         result = render_skin(args.prefix, fps=args.fps,
                              skin_tag=args.skin or args.key, char_tag=args.char,

@@ -48,18 +48,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $OutDir "Assistant.exe"))) {
 $DataDir = Join-Path $OutDir "data"
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $Root "data\config.json") -Destination $DataDir -Force
-Copy-Item -LiteralPath (Join-Path $Root "data\tools_instruction.txt") -Destination $DataDir -Force
 Copy-Item -LiteralPath (Join-Path $Root "data\ICO.png") -Destination $DataDir -Force
 if (Test-Path -LiteralPath (Join-Path $Root "data\char_names.json")) {
     Copy-Item -LiteralPath (Join-Path $Root "data\char_names.json") -Destination $DataDir -Force
 }
 
-# 全部桌宠皮肤(pet_* 目录,含 meta.json 与帧)
+# 全部桌宠皮肤(data/sprites/<角色>/<动作> 结构,整体携带)
+$SpritesSrc = Join-Path $Root "data\sprites"
 $SpritesDst = Join-Path $DataDir "sprites"
-Get-ChildItem -LiteralPath (Join-Path $Root "data\sprites") -Directory -Filter "pet_*" | ForEach-Object {
-    $dst = Join-Path $SpritesDst $_.Name
-    New-Item -ItemType Directory -Force -Path $dst | Out-Null
-    Copy-Item -Path (Join-Path $_.FullName "*") -Destination $dst -Recurse -Force
+if (Test-Path -LiteralPath $SpritesSrc) {
+    New-Item -ItemType Directory -Force -Path $SpritesDst | Out-Null
+    Copy-Item -Path (Join-Path $SpritesSrc "*") -Destination $SpritesDst -Recurse -Force
 }
 
 # 内置 llama.cpp 引擎(Vulkan 预编译)与自带 GGUF 模型

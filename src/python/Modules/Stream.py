@@ -50,7 +50,6 @@ class Config():
 
         self.data_path = str(root / "data")
         self.program_path = str(root)
-        self.tool_instructions = "tools_instruction.txt"
         self.memory_path = "memory.txt"
         self.rag_db_path = "agent_rag.db"
         self.enable_user_memory = True

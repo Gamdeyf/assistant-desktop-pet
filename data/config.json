@@ -1,6 +1,5 @@
 {
     "elf_name": "逻各斯",
-    "tool_instructions": "tools_instruction.txt",
     "memory_path": "memory.txt",
     "rag_db_path": "agent_rag.db",
     "enable_user_memory": true,

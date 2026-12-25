@@ -18,7 +18,6 @@ models/
 data/game_assets/
 data/recordings/
 data/screenshots/
-data/sprites/pet_idle/
 
 # 运行时生成的数据
 data/*.db
