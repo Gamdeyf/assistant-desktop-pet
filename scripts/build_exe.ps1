@@ -54,17 +54,31 @@ if (Test-Path -LiteralPath (Join-Path $Root "data\char_names.json")) {
     Copy-Item -LiteralPath (Join-Path $Root "data\char_names.json") -Destination $DataDir -Force
 }
 
-$SpriteSrc = Join-Path $Root "data\sprites\pet_idle_boc4"
-$SpriteDst = Join-Path $DataDir "sprites\pet_idle_boc4"
-New-Item -ItemType Directory -Force -Path $SpriteDst | Out-Null
-Copy-Item -Path (Join-Path $SpriteSrc "frame_*.png") -Destination $SpriteDst -Force
-Copy-Item -LiteralPath (Join-Path $SpriteSrc "meta.json") -Destination $SpriteDst -Force
+# 全部桌宠皮肤(pet_* 目录,含 meta.json 与帧)
+$SpritesDst = Join-Path $DataDir "sprites"
+Get-ChildItem -LiteralPath (Join-Path $Root "data\sprites") -Directory -Filter "pet_*" | ForEach-Object {
+    $dst = Join-Path $SpritesDst $_.Name
+    New-Item -ItemType Directory -Force -Path $dst | Out-Null
+    Copy-Item -Path (Join-Path $_.FullName "*") -Destination $dst -Recurse -Force
+}
 
-$WalkSrc = Join-Path $Root "data\sprites\pet_walk_boc4"
-$WalkDst = Join-Path $DataDir "sprites\pet_walk_boc4"
-New-Item -ItemType Directory -Force -Path $WalkDst | Out-Null
-Copy-Item -Path (Join-Path $WalkSrc "frame_*.png") -Destination $WalkDst -Force
-Copy-Item -LiteralPath (Join-Path $WalkSrc "meta.json") -Destination $WalkDst -Force
+# 内置 llama.cpp 引擎(Vulkan 预编译)与自带 GGUF 模型
+$LlamaSrc = Join-Path $Root "bin\llama"
+if (Test-Path -LiteralPath $LlamaSrc) {
+    $LlamaDst = Join-Path $OutDir "bin\llama"
+    New-Item -ItemType Directory -Force -Path $LlamaDst | Out-Null
+    Copy-Item -Path (Join-Path $LlamaSrc "*") -Destination $LlamaDst -Recurse -Force
+    Write-Host "已内置 llama.cpp 引擎"
+} else {
+    Write-Warning "缺少 bin\llama,内置引擎不可用"
+}
+$ModelsSrc = Join-Path $Root "data\models"
+if (Test-Path -LiteralPath $ModelsSrc) {
+    $ModelsDst = Join-Path $DataDir "models"
+    New-Item -ItemType Directory -Force -Path $ModelsDst | Out-Null
+    Copy-Item -Path (Join-Path $ModelsSrc "*.gguf") -Destination $ModelsDst -Force
+    Write-Host "已内置 GGUF 模型: $((Get-ChildItem $ModelsDst -Filter *.gguf).Name -join ', ')"
+}
 
 # 打包后做一次无窗口自检，确认资源和 Qt 都能加载。
 $SmokeFile = Join-Path $env:TEMP "assistant_smoke_test.txt"

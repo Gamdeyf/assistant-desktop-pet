@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.6.2
+# Assistant 桌宠 V0.6.3
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.6.2`
+- 当前版本：`V0.6.3`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,14 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.6.3(上线加固)
+
+- **全局异常钩子**:主线程/Qt 槽/工作线程的未捕获异常统一写入 log.txt(pythonw 无控制台不再静默假死)
+- **单实例锁**:QLockFile 防止重复启动;二次启动静默退出,不弹框不抢托盘
+- **llama-server 防孤儿**:子进程挂入 Windows Job Object(KILL_ON_JOB_CLOSE),桌宠被强杀/崩溃时引擎进程随退,不残留占显存
+- **日志轮转**:log.txt 超 2MB 自动归档为 log.txt.1
+- **打包脚本更新**:携带全部 pet_* 皮肤、bin/llama 引擎、data/models GGUF、char_names;打包版实测可运行、皮肤加载、二次启动拦截,产物约 938MB
 
 ### V0.6.2
 

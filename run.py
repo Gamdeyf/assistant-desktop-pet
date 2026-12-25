@@ -29,6 +29,49 @@ from Modules.Stream import Module
 module = Module("Launcher")
 
 
+def _install_excepthook():
+    """全局未捕获异常:写日志(pythonw 无控制台,不留痕迹会假死)。
+
+    Qt 槽函数与工作线程的 Python 异常都会汇入这里。
+    """
+    import threading
+    import traceback
+
+    def _log_only(etype, value, tb):
+        text = "".join(traceback.format_exception(etype, value, tb))
+        try:
+            module.log_write(f"未捕获异常(线程 {threading.current_thread().name}):\n{text}")
+        except Exception:
+            pass
+        try:
+            sys.stderr.write(text)
+            sys.stderr.flush()
+        except Exception:
+            pass
+
+    def _hook(etype, value, tb):
+        _log_only(etype, value, tb)
+
+    def _thread_hook(args):
+        _log_only(args.exc_type, args.exc_value, args.exc_traceback)
+
+    sys.excepthook = _hook
+    threading.excepthook = _thread_hook
+
+
+def _acquire_single_instance() -> bool:
+    """单实例锁:已有桌宠在运行时返回 False(子进程模式不走此逻辑)。"""
+    from PySide6.QtCore import QLockFile
+
+    lock = QLockFile(str(Path(tempfile.gettempdir()) / "assistant_desktop_pet.lock"))
+    lock.setStaleLockTime(30000)
+    if not lock.tryLock(100):
+        return False
+    # 挂到模块全局,防止被 GC 析构后锁提前释放
+    globals()["_single_lock"] = lock
+    return True
+
+
 def smoke_test() -> int:
     """无界面自检：验证配置、模型对象和桌宠帧都能加载。"""
     module.log_write("开始无界面自检")
@@ -67,4 +110,9 @@ if __name__ == "__main__":
         render_main()
         raise SystemExit(0)
     module.log_write("启动主程序")
+    _install_excepthook()
+    if not _acquire_single_instance():
+        # 已有实例:静默退出(弹框会阻塞开机自启等无人值守场景)
+        module.log_write("检测到已有实例在运行,本次启动退出")
+        raise SystemExit(0)
     app_main()

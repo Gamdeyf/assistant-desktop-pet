@@ -7,8 +7,10 @@
 - 同一 role 换模型时自动停旧起新;同模型复用已有进程
 - 程序退出时统一终止子进程
 """
+import ctypes
 import json
 import socket
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -18,6 +20,82 @@ from PySide6.QtCore import QObject, QProcess
 from Modules.Stream import Config, Module
 
 module = Module("LlamaServer")
+
+
+class _JobBasicLimits(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _JobIoCounters(ctypes.Structure):
+    _fields_ = [(n, ctypes.c_uint64) for n in (
+        "ReadOperationCount", "WriteOperationCount",
+        "OtherOperationCount", "ReadTransferCount",
+        "WriteTransferCount", "OtherTransferCount")]
+
+
+class _JobExtendedLimits(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _JobBasicLimits),
+        ("IoInfo", _JobIoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class _KillOnCloseJob:
+    """Windows Job Object:KILL_ON_JOB_CLOSE。
+
+    llama-server 挂进 job 后,即使桌宠被强杀/崩溃(句柄被系统关闭),
+    子进程也会随之终止,不会留下偷显存的孤儿进程。
+    """
+
+    PROCESS_TERMINATE = 0x0001
+    PROCESS_SET_QUOTA = 0x0100
+
+    def __init__(self):
+        self.h = None
+        try:
+            k32 = ctypes.windll.kernel32
+            self.h = k32.CreateJobObjectW(None, None)
+            if not self.h:
+                return
+            info = _JobExtendedLimits()
+            info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+            ok = k32.SetInformationJobObject(
+                self.h, 9, ctypes.byref(info), ctypes.sizeof(info))
+            if not ok:
+                k32.CloseHandle(self.h)
+                self.h = None
+        except Exception:
+            self.h = None
+
+    def assign_pid(self, pid: int) -> bool:
+        if not self.h:
+            return False
+        try:
+            k32 = ctypes.windll.kernel32
+            hp = k32.OpenProcess(self.PROCESS_TERMINATE | self.PROCESS_SET_QUOTA,
+                                 False, int(pid))
+            if not hp:
+                return False
+            try:
+                return bool(k32.AssignProcessToJobObject(self.h, hp))
+            finally:
+                k32.CloseHandle(hp)
+        except Exception:
+            return False
 
 # 角色 -> 启动参数差异;chat 用完整上下文,embed 用小上下文省显存
 _ROLE_DEFAULTS = {
@@ -46,6 +124,8 @@ class LlamaServerManager(QObject):
         self.exe = self.program_path / "bin" / "llama" / "llama-server.exe"
         self.models_dir = Path(config.data_path) / "models"
         self._procs: dict[str, tuple[QProcess, int, str]] = {}  # role -> (proc, port, gguf)
+        # 随桌宠终止的 job(防孤儿进程占显存)
+        self._job = _KillOnCloseJob() if sys.platform == "win32" else None
 
     @classmethod
     def instance(cls) -> "LlamaServerManager":
@@ -106,6 +186,11 @@ class LlamaServerManager(QObject):
         # 收集 stderr 便于排错,限制体积
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         proc.start()
+        if not proc.waitForStarted(15000):
+            self._procs.pop(role, None)
+            raise RuntimeError(f"llama-server 无法启动: {self.exe}")
+        if self._job is not None and self._job.assign_pid(proc.processId()):
+            module.log_write(f"role={role} 已挂入 Job(随桌宠终止)")
         self._procs[role] = (proc, port, gguf)
         module.log_write(f"启动 llama-server role={role} port={port} model={alias}")
         if not self._wait_ready(port, timeout=180):

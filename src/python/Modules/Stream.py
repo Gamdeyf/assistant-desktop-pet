@@ -193,6 +193,12 @@ class Module():
             data_path = Config().data_path
             os.makedirs(data_path, exist_ok=True)
             path = os.path.join(data_path, "log.txt")
+            # 简单轮转:超过 2MB 归档为 log.txt.1(覆盖旧档),防止无限膨胀
+            try:
+                if os.path.getsize(path) > 2 * 1024 * 1024:
+                    os.replace(path, path + ".1")
+            except OSError:
+                pass
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"[{self.name}] [{current_time()}] {content}\n")
         except OSError:
