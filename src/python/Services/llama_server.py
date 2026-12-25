@@ -141,6 +141,17 @@ class LlamaServerManager(QObject):
                 proc.waitForFinished(2000)
         module.log_write(f"已停止 llama-server role={role}")
 
+    def stop_model(self, gguf: str | Path):
+        """删除/替换模型文件前,停掉正在使用它的实例。"""
+        target = str(Path(gguf).resolve())
+        for role, (_proc, _port, path) in list(self._procs.items()):
+            if path == target:
+                self.stop(role)
+
+    def model_in_use(self, gguf: str | Path) -> bool:
+        target = str(Path(gguf).resolve())
+        return any(p == target for (_proc, _port, p) in self._procs.values())
+
     def shutdown(self):
         for role in list(self._procs):
             self.stop(role)

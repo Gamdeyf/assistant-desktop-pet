@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QCheckBox,
     QRadioButton,
+    QListWidget,
+    QListWidgetItem,
     QScrollArea,
     QLabel,
     QFrame,
@@ -33,6 +35,52 @@ from UI.nowheel import NoWheelComboBox, NoWheelDoubleSpinBox, NoWheelSlider
 from UI.style import load_style
 
 module = Module("Settings")
+
+
+def import_gguf(parent) -> str | None:
+    """选择 GGUF 导入:≤500MB 复制到 data/models,大文件按绝对路径引用。
+
+    返回 data/models 下的文件名,或绝对路径字符串;取消返回 None。
+    """
+    path, _ = QFileDialog.getOpenFileName(
+        parent, "选择 GGUF 模型文件", "", "GGUF 文件 (*.gguf)")
+    if not path:
+        return None
+    src = Path(path)
+    models_dir = Path(Config().data_path) / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    if src.parent == models_dir:
+        return src.name
+    if src.stat().st_size > 500 * 1024 * 1024:
+        # 超过 500MB 不复制,直接引用原路径,避免长时间卡顿
+        QMessageBox.information(
+            parent, "已引用原文件",
+            f"文件较大,未复制。\n请保持该路径不变:\n{src}")
+        return str(src)
+    target = models_dir / src.name
+    if not target.exists():
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            shutil.copy2(src, target)
+        finally:
+            QApplication.restoreOverrideCursor()
+    return target.name
+
+
+def _model_refs(name_or_path: str) -> list[str]:
+    """返回引用该 GGUF 的配置环节名(data/models 文件名或绝对路径均可匹配)。"""
+    c = Config()
+    out = []
+    stem = Path(name_or_path).name
+    for label, mdl in (("主对话", c.agent_model),
+                       ("摘要", c.summary_model),
+                       ("嵌入", c.rag_model)):
+        if not mdl or mdl.get("engine") != "llama":
+            continue
+        ref = mdl.get("name", "")
+        if ref and (ref == name_or_path or Path(ref).name == stem):
+            out.append(label)
+    return out
 
 
 class ColorButton(QPushButton):
@@ -88,8 +136,10 @@ class ModelSection(QWidget):
     """模型设置区块:引擎三选一(Ollama 服务 / 内置 llama.cpp / 远程 API)。
 
     with_cloud=True 时,本地类引擎(ollama/内置)可勾选"配合云端模型"。
-    内置引擎从 data/models 选 GGUF,支持导入用户自己的 GGUF 文件。
+    内置引擎从 data/models 选 GGUF,支持导入用户自己的模型文件。
     """
+
+    gguf_changed = Signal()
 
     def __init__(self, model: dict, with_cloud: bool = False, parent=None):
         super().__init__(parent)
@@ -198,7 +248,7 @@ class ModelSection(QWidget):
         return Path(Config().data_path) / "models"
 
     def _refresh_ggufs(self, select: str = ""):
-        """列出 data/models 下的 GGUF(名称 + 体积)。"""
+        """列出 data/models 下的 GGUF(名称 + 体积);仅真实存在的绝对路径才补项。"""
         self.gguf_combo.clear()
         d = self._models_dir()
         files = sorted(d.glob("*.gguf")) if d.exists() else []
@@ -207,39 +257,19 @@ class ModelSection(QWidget):
             self.gguf_combo.addItem(f"{f.name}  ({size:.0f} MB)", f.name)
         if select:
             idx = self.gguf_combo.findData(select)
-            if idx < 0:
-                # 大文件按绝对路径引用
+            if idx < 0 and Path(select).is_absolute() and Path(select).exists():
+                # 大文件按绝对路径引用的情形
                 self.gguf_combo.addItem(Path(select).name, select)
-                idx = self.gguf_combo.count() - 1
-            self.gguf_combo.setCurrentIndex(idx)
+                idx = self.gguf_combo.findData(select)
+            if idx >= 0:
+                self.gguf_combo.setCurrentIndex(idx)
 
     def _import_gguf(self):
-        """导入用户 GGUF:小文件复制到 data/models,大文件按原路径引用。"""
-        path, _ = QFileDialog.getOpenFileName(
-            self, "选择 GGUF 模型文件", "", "GGUF 文件 (*.gguf)")
-        if not path:
-            return
-        src = Path(path)
-        d = self._models_dir()
-        d.mkdir(parents=True, exist_ok=True)
-        if src.parent == d:
-            target = src
-        elif src.stat().st_size > 500 * 1024 * 1024:
-            # 超过 500MB 不复制,直接引用原路径,避免长时间卡顿
-            target = src
-            QMessageBox.information(
-                self, "已引用原文件",
-                f"文件较大,未复制。\n请保持该路径不变:\n{src}")
-        else:
-            target = d / src.name
-            if not target.exists():
-                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-                try:
-                    shutil.copy2(src, target)
-                finally:
-                    QApplication.restoreOverrideCursor()
-        self._refresh_ggufs(str(target))
-        module.log_write(f"导入 GGUF: {target}")
+        got = import_gguf(self)
+        if got:
+            self._refresh_ggufs(got)
+            self.gguf_changed.emit()
+            module.log_write(f"导入 GGUF: {got}")
 
     def _update(self, _checked: bool):
         if not hasattr(self, "name_label"):
@@ -295,6 +325,117 @@ class ModelSection(QWidget):
                 "name": self.cloud_name_line.text().strip(),
             }
         return data
+
+
+class GgufManagerPanel(QWidget):
+    """内置 llama.cpp 引擎的模型文件管理:列表 / 导入 / 删除。
+
+    被配置环节引用的模型禁止删除;运行中的引擎实例会先停止。
+    """
+
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel("内置引擎模型管理（data/models）："))
+        self.listw = QListWidget()
+        self.listw.setMaximumHeight(110)
+        layout.addWidget(self.listw)
+        row = QHBoxLayout()
+        btn_import = QPushButton("导入 GGUF…")
+        btn_import.clicked.connect(self._import)
+        btn_delete = QPushButton("删除所选")
+        btn_delete.clicked.connect(self._delete)
+        btn_refresh = QPushButton("刷新")
+        btn_refresh.clicked.connect(self.refresh)
+        for b in (btn_import, btn_delete, btn_refresh):
+            row.addWidget(b)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.refresh()
+
+    def refresh(self):
+        self.listw.clear()
+        d = Path(Config().data_path) / "models"
+        files = sorted(d.glob("*.gguf")) if d.exists() else []
+        shown = set()
+        for f in files:
+            shown.add(str(f))
+            self.listw.addItem(self._row_label(f, str(f)))
+        # 配置里按绝对路径引用的外部模型(不删原文件,仅提示)
+        c = Config()
+        for mdl in (c.agent_model, c.summary_model, c.rag_model):
+            n = (mdl or {}).get("name", "")
+            if (mdl or {}).get("engine") == "llama" and n not in shown \
+                    and Path(n).is_absolute() and Path(n).exists():
+                shown.add(n)
+                self.listw.addItem(self._row_label(Path(n), n, external=True))
+        if self.listw.count() == 0:
+            it = QListWidgetItem("（暂无模型，点击“导入 GGUF…”添加）")
+            it.setData(Qt.ItemDataRole.UserRole, "")
+            self.listw.addItem(it)
+
+    def _row_label(self, path: Path, key: str, external: bool = False) -> QListWidgetItem:
+        try:
+            size = path.stat().st_size / 1e6
+        except OSError:
+            size = 0.0
+        used = _model_refs(key) or _model_refs(path.name)
+        label = f"{path.name}  ({size:.0f} MB)"
+        if used:
+            label += f"  ← 使用中: {'/'.join(used)}"
+        if external:
+            label += "  [外部引用]"
+        it = QListWidgetItem(label)
+        it.setData(Qt.ItemDataRole.UserRole, key)
+        return it
+
+    def _import(self):
+        got = import_gguf(self)
+        if got:
+            self.refresh()
+            self.changed.emit()
+            module.log_write(f"导入 GGUF: {got}")
+
+    def _delete(self):
+        it = self.listw.currentItem()
+        if it is None or not it.data(Qt.ItemDataRole.UserRole):
+            QMessageBox.information(self, "提示", "请先在列表中选择要删除的模型")
+            return
+        key = it.data(Qt.ItemDataRole.UserRole)
+        path = Path(key)
+        if "[外部引用]" in it.text():
+            QMessageBox.information(
+                self, "无法删除",
+                "该模型在 data/models 之外，不会删除原文件。\n"
+                "请先在上方设置里为对应环节换掉它。")
+            return
+        used = _model_refs(key) or _model_refs(path.name)
+        if used:
+            QMessageBox.warning(
+                self, "无法删除",
+                f"模型正被 {' / '.join(used)} 环节使用，请先切换后再删除。")
+            return
+        if not path.exists():
+            self.refresh()
+            return
+        answer = QMessageBox.question(
+            self, "确认删除",
+            f"删除模型文件？\n{path}\n({path.stat().st_size/1e6:.0f} MB)")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from Services.llama_server import get_manager
+            get_manager().stop_model(path)
+            path.unlink()
+        except OSError as e:
+            QMessageBox.warning(self, "删除失败", str(e))
+            return
+        module.log_write(f"删除 GGUF: {path.name}")
+        self.refresh()
+        self.changed.emit()
 
 
 class SettingWindow(QWidget):
@@ -656,8 +797,21 @@ class SettingWindow(QWidget):
         self.rag_section = ModelSection(self.set.rag_model)
         layout.addWidget(self.rag_section)
 
+        # 内置引擎 GGUF 模型管理(独立区块,始终可见)
+        layout.addWidget(QLabel(""))
+        self.gguf_panel = GgufManagerPanel()
+        self.gguf_panel.changed.connect(self._refresh_gguf_sections)
+        layout.addWidget(self.gguf_panel)
+        for sec in (self.agent_section, self.summary_section, self.rag_section):
+            sec.gguf_changed.connect(self.gguf_panel.refresh)
+
         self.advanced_check.toggled.connect(self._apply_advanced_models)
         self._apply_advanced_models(self.advanced_check.isChecked())
+
+    def _refresh_gguf_sections(self):
+        """模型文件增删后,同步各引擎区块的下拉列表(保留当前选择)。"""
+        for sec in (self.agent_section, self.summary_section, self.rag_section):
+            sec._refresh_ggufs(sec.gguf_combo.currentData() or sec.name_line.text().strip())
 
         # 初始化滑块范围与默认宽度(先设范围再设值,避免被旧范围截断)
         low, high = Elf.MODE_RANGES[init_mode]
