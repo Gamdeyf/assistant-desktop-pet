@@ -76,8 +76,10 @@ class SpriteSkin:
         }
         # 每动作画布的锚点比例(角色中心对齐基准),缺省居中
         self._anchors = {}
+        self._ratios = {}
         for a, d in self.dirs.items():
-            anc = _read_meta(d).get("anchor")
+            meta = _read_meta(d)
+            anc = meta.get("anchor")
             if isinstance(anc, (list, tuple)) and len(anc) == 2:
                 try:
                     self._anchors[a] = (float(anc[0]), float(anc[1]))
@@ -85,6 +87,13 @@ class SpriteSkin:
                     self._anchors[a] = (0.5, 0.5)
             else:
                 self._anchors[a] = (0.5, 0.5)
+            # 每动作画布宽高比(sleep 等横构图需单独适配)
+            try:
+                mw, mh = float(meta.get("width") or 0), float(meta.get("height") or 0)
+                if mw > 0 and mh > 0:
+                    self._ratios[a] = mw / mh
+            except (TypeError, ValueError):
+                pass
         self._cache: dict[tuple, list] = {}
         self._ratio = None
         self._content_box = None
@@ -93,6 +102,10 @@ class SpriteSkin:
     def has(self, anim: str) -> bool:
         """该动作是否有独立帧目录。"""
         return bool(self._paths.get(anim))
+
+    def anim_ratio(self, anim: str) -> float:
+        """指定动作的画布宽高比;无记录时回退 idle。"""
+        return self._ratios.get(anim) or self._ratios.get("idle") or self.ratio
 
     def available_anims(self) -> list:
         return [a for a in ANIMS if self.has(a)]

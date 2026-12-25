@@ -10,7 +10,7 @@ from Services.service import Agent, Elf
 from UI.floating_window import FloatingWindow
 from UI.tray import TrayManager
 
-__version__ = "0.5.7"
+__version__ = "0.5.8"
 module = Module("Assistant")
 
 

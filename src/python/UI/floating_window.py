@@ -114,6 +114,7 @@ class FloatingWindow(DraggableWindow):
         self._mode = "medium"
         self._transparent = False
         self._has_reply = False
+        self._thinking = False
 
         # 从配置恢复位置和大小
         win = self.config.window
@@ -310,15 +311,23 @@ class FloatingWindow(DraggableWindow):
             self._update_pet()
 
     def _fit_pet_rect(self, rect: QRect, w: int, h: int) -> QRect:
-        """把人物区域调整到固定长宽比,保持可见大小与中心不变。"""
+        """把人物区域调整到当前动作画布的长宽比,保持可见大小与中心不变。"""
         ratio = getattr(self, "_pet_ratio", 1.0) or 1.0
+        # 各动作画布比例不同(sleep 为横构图),按当前动作适配,
+        # 否则横图塞进竖框会被限宽缩得很小
+        skin = getattr(self, "_skin", None)
+        if skin is not None:
+            ratio = skin.anim_ratio(getattr(self, "_anim_name", "idle")) or ratio
         current = rect.width() / max(1, rect.height())
         if current > ratio:
             # 区域偏宽,高度是限制边
             new_h = max(1, rect.height())
             new_w = max(1, round(new_h * ratio))
         else:
-            new_w = max(1, rect.width())
+            # 宽度受限:横构图(ratio>1)允许横向扩展到整个窗口宽度,
+            # 躺姿角色不再被竖格子挤小
+            base_w = w if ratio > 1.0 else rect.width()
+            new_w = max(1, min(base_w, round(rect.height() * ratio)))
             new_h = max(1, round(new_w / ratio))
 
         x = rect.center().x() - new_w // 2
@@ -410,6 +419,11 @@ class FloatingWindow(DraggableWindow):
             interval = max(10, round(1000 / self._skin.fps))
             if self._sprite_timer.interval() != interval:
                 self._sprite_timer.setInterval(interval)
+        # 大窗口下 label 需按新动作的画布比例重新 fit
+        if self._mode == "large" and hasattr(self, "pet_label"):
+            w, h = self.width(), self.height()
+            pet = self._large_rects(w, h)["pet"]
+            self.pet_label.setGeometry(self._fit_pet_rect(pet, w, h))
         self._update_pet()
 
     def _set_facing(self, direction: str):
@@ -653,6 +667,30 @@ class FloatingWindow(DraggableWindow):
                 self.display.append(f"\n[错误] 无法发起对话: {e}")
             return
         module.log_write("ChatWorker 已启动")
+        # 首 token 前给出"思考中"占位,回复到达后替换
+        self._thinking = True
+        self._has_reply = True
+        self._update_display_visible()
+        self._append_reply("思考中…")
+
+    _THINKING_TEXT = "思考中…"
+
+    def _clear_thinking(self):
+        """移除气泡末尾的"思考中"占位符(如果还在)。"""
+        if not self._thinking:
+            return
+        self._thinking = False
+        for bubble in self._bubbles.values():
+            cursor = bubble.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            cursor.movePosition(
+                QTextCursor.MoveOperation.PreviousCharacter,
+                QTextCursor.MoveMode.KeepAnchor,
+                len(self._THINKING_TEXT),
+            )
+            if cursor.selectedText().endswith(self._THINKING_TEXT):
+                cursor.removeSelectedText()
+            bubble.setTextCursor(cursor)
 
     def _append_reply(self, piece: str):
         """把回复文本追加到所有对话泡(内容同步)。"""
@@ -665,6 +703,7 @@ class FloatingWindow(DraggableWindow):
 
     def _on_chat_chunk(self, piece: str):
         if piece:
+            self._clear_thinking()
             self._has_reply = True
             self._update_display_visible()
             self._append_reply(piece)
@@ -673,6 +712,7 @@ class FloatingWindow(DraggableWindow):
         from Tools.tools import Ask_user
 
         Ask_user._ask_hook = None
+        self._clear_thinking()
         if result:  # 非流式:一次性插入完整回复
             text = result.get("text", "")
             self._append_reply(text)
@@ -688,6 +728,7 @@ class FloatingWindow(DraggableWindow):
         from Tools.tools import Ask_user
 
         Ask_user._ask_hook = None
+        self._clear_thinking()
         module.log_write(f"对话失败: {message}")
         self._has_reply = True
         self._update_display_visible()
