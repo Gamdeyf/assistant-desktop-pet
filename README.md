@@ -1,4 +1,4 @@
-# Assistant 桌宠 V0.6.3
+# Assistant 桌宠 V0.6.4
 
 一个基于 PySide6 的 Windows 桌面助手：透明桌宠、待机动画、系统托盘、聊天工具和本地记忆。
 
@@ -180,7 +180,7 @@ data/log.txt
 
 ## 数据与版本
 
-- 当前版本：`V0.6.3`
+- 当前版本：`V0.6.4`
 - 桌宠素材来源：明日方舟 `char_1012_skadi2` 的 `boc#4` 皮肤 Spine 模型
 - 原始模型和渲染结果位于 `data/game_assets/char_1012_skadi2/`
 - `data/recordings/`、`data/screenshots/`、`models/` 属于本地运行数据，不参与 exe 打包，也不提交到 git
@@ -193,6 +193,15 @@ data/log.txt
 - 游戏模型/美术资源版权归原权利人所有，请仅用于个人学习与本地使用
 
 ## 版本记录
+
+### V0.6.4
+
+- **Windows 安装包**:`scripts/make_installer.ps1`(打包+Inno Setup 一键出安装包)
+  - 用户级安装(`%LocalAppData%\Programs\Assistant`),无需管理员权限,数据随目录可写
+  - 简体中文安装界面;可选桌面快捷方式与开机自启(HKCU Run)
+  - 卸载时询问是否删除个人数据,静默卸载默认保留
+  - 产物:`dist\Assistant-Setup-0.6.3.exe`(~408MB,LZMA2;含全部皮肤/llama 引擎/bge 模型)
+  - 实测:安装 24s、单实例锁跨构建生效、卸载清理注册表与快捷方式
 
 ### V0.6.3(上线加固)
 
